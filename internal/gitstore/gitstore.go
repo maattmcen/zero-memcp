@@ -1398,6 +1398,9 @@ func sortDirtyDirsDeepFirst(dirs []string) {
 
 // patchChildDirs 把已经被折叠过的直接子目录替换成新的 tree SHA；
 // 折叠过程中新建出来的子目录原本不在这一层里，补上。
+//
+// 空 tree 不挂：内容树按定义只含文件，把删空的目录固化成空 tree
+// 会让提交树永远带着一串空目录（实测 zero@record 攒了 15,117 个）。
 func patchChildDirs(items []treeItem, dir string, patched map[string]string) []treeItem {
 	byName := make(map[string]treeItem, len(items))
 	for _, it := range items {
@@ -1413,6 +1416,10 @@ func patchChildDirs(items []treeItem, dir string, patched map[string]string) []t
 		}
 		rest := strings.TrimPrefix(child, prefix)
 		if strings.Contains(rest, "/") {
+			continue
+		}
+		if sha == EmptyTreeSHA {
+			delete(byName, rest) // 子目录已空：从父层摘掉，不留空 tree
 			continue
 		}
 		if old, ok := byName[rest]; ok && old.mode != "40000" {
