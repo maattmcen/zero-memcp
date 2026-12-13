@@ -1,0 +1,70 @@
+⑤	weft/final.md	裸标签	final-1795372009
+⑤	weft/latency-probe.md	裸标签	latency-1795366797
+⑤	weft/live-probe.md	裸标签	realtime-probe-1795366279
+⑤	weft/live.md	裸标签	live-1795368672
+⑤	weft/live2.md	裸标签	live2-1795368906
+⑤	weft/rt2.md	裸标签	rt2-1795367116
+⑤	weft/rt3.md	裸标签	rt3-1795367279
+⑤	weft/rt4.md	裸标签	rt4-1795368076
+⑩	chatall/ops/probe-v18.md	短探针无句子	v18 probe 测完即删 1794739603684
+⑩	chatall/people/2026-11-25/078/130228.265051-234-3060.md	短探针无句子	mv 原语探针 A
+⑩	chatall/probe/2026-11-16/123/203202.730795-719-3060.md	探针目录	# probe 块（可删）  这是一条注入探针，用来确认 main.chat 分支里带 inject
+⑩	chatall/probe/2026-11-16/129/213624.180083-850-3060.md	探针目录	probe3 notify 路由探针回执 mid: probe3-1794836158370 cha
+⑩	chatall/probe/2026-11-25/083/135645.311108-257-3060.md	短探针无句子	lag probe ZQXLAGMWVPNYY6
+⑩	chatall/qq-inbox/2026-11-11/043/071321.873419-28-3060.md	短探针无句子	probe main.chat 事件
+⑩	chatall/qq-inbox/2026-11-11/043/071337.592420-29-3060.md	短探针无句子	evt probe 2
+⑩	chatall/qq-inbox/2026-11-11/043/071340.818823-30-3060.md	短探针无句子	evt probe 3
+⑩	chatall/record/2026-11-15/098/162442.496811-2417-3060.md	裸标签	probe2
+⑩	chatall/record/2026-11-15/112/184643.787313-19-3060.md	短探针无句子	v18 probe 测完即删 1794739603684
+⑩	chatall/record/2026-11-17/082/134820.720249-751-3060.md	短探针无句子	probe: mem put 语法确认（可删）
+⑩	chatall/record/2026-11-27/080/132212.442347-48-3060.md	短探针无句子	perm-test-可删
+⑥	weftmain/probe/lat-1.md	短探针无句子	latency probe
+⑥	weftmain/probe/lat-10.md	裸标签	probe10 10:09:38
+⑥	weftmain/probe/lat-11.md	裸标签	probe11 10:34:56
+⑥	weftmain/probe/lat-12.md	裸标签	probe12 10:35:01
+⑥	weftmain/probe/lat-13.md	裸标签	probe13 10:36:35
+⑥	weftmain/probe/lat-14.md	裸标签	probe14 10:36:46
+⑥	weftmain/probe/lat-15.md	裸标签	probe15 10:38:21
+⑥	weftmain/probe/lat-2.md	裸标签	probe2 09:39:22
+⑥	weftmain/probe/lat-3.md	裸标签	probe3 09:39:44
+⑥	weftmain/probe/lat-4.md	裸标签	probe4 09:40:04
+⑥	weftmain/probe/lat-5.md	裸标签	probe5 09:40:16
+⑥	weftmain/probe/lat-6.md	裸标签	probe6 10:08:42
+⑥	weftmain/probe/lat-7.md	裸标签	probe7 10:08:59
+⑥	weftmain/probe/lat-8.md	裸标签	probe8 10:09:13
+⑥	weftmain/probe/lat-9.md	裸标签	probe9 10:09:25
+⑨	old/doc/2026-11-06/119/450b0c2b9eac35ea.md	短探针无句子	e2e 唤醒验证
+⑨	old/doc/2026-11-06/119/8da7d2875f66094e.md	短探针无句子	e2e 同会话写入
+⑨	old/doc/2026-11-11/041/4a43d4b8cd402bca.md	短探针无句子	probe-event 第五条
+⑨	old/doc/2026-11-11/041/54755e0b71f0ad03.md	短探针无句子	probe-link 测试一条 qqmcp 链路
+⑨	old/doc/2026-11-11/041/57e476e559b36fe8.md	短探针无句子	probe-get 第七条
+⑨	old/doc/2026-11-11/041/839a93b61d57836d.md	短探针无句子	probe-event 第三条
+⑨	old/doc/2026-11-11/041/ad0a572f7f64c19c.md	短探针无句子	probe-event 第四条
+⑨	old/doc/2026-11-11/041/c1a94b466e5198ac.md	短探针无句子	probe-event 第二条
+⑨	old/doc/2026-11-11/041/dd47fedcd552cc70.md	短探针无句子	probe-event 第六条
+⑨	old/doc/2026-11-12/059/ba9c736f19e7f60b.md	裸标签	probe
+⑨	old/doc/2026-11-13/069/d96dec7e3834496f.md	短探针无句子	probe path shape
+⑨	old/doc/2026-11-13/134/a2f571a8db32102f.md	短探针无句子	probe: 测写入延迟
+⑨	old/doc/2026-11-14/051/de3d6cf54b8c7066.md	短探针无句子	probe: put 项目/分支/路径形式
+⑨	old/doc/2026-11-14/052/5a6c8cdcaff325c2.md	短探针无句子	probe: put 分支/路径形式
+⑨	old/doc/2026-11-14/064/178cb70424d4ce40.md	短探针无句子	colon form probe
+⑨	old/doc/2026-11-14/064/818f1ffb9eff9ec5.md	短探针无句子	probe zero-inbox 2026-11-14T02:45Z
+⑨	old/doc/2026-11-20/088/ccf82acd566883ef.md	短探针无句子	sse probe body from weft
+⑨	old/doc/2026-11-21/103/4ab73418d4a41704.md	短探针无句子	adbox probe note
+⑨	old/doc/2026-11-22/138/04a5078e91911c11.md	短探针无句子	readonly-subagent capability probe (harmless)
+⑨	old/doc/2026-11-26/095/8e6f3cb746e37269.md	短探针无句子	chain-probe-1795679662
+⑫	dev/qa/smoke-1794695014.md	探针目录	Q: 只回答五个字以内：今天在做几件事？ A: 两件事 build_id: ctx-17946950
+⑫	dev/selftest/roundtrip.md	探针目录	selftest-roundtrip nonce: 851081574243ed4cee6e9164
+⑤	weft/thought/2026-11-08/182121.843402-33-laptop.md	分号语法测试	段落0: 这是很长的思考内容 with; semicolons && operators
+⑤	weft/thought/2026-11-08/183153.527373-9-laptop.md	分号语法测试	part 1 of 2 第一段思考内容
+⑤	weft/thought/2026-11-08/183153.536039-10-laptop.md	分号语法测试	part 2 of 2 第二段思考内容; with; semis
+⑤	weft/fact/2026-11-08/183153.515840-8-laptop.md	分号语法测试	ref 空指针
+⑤	weft/fact/2026-11-08/192022.393802-1-laptop.md	分号语法测试	新语法验证; 分号 && 逻辑
+⑤	weft/fact/2026-11-08/192157.312065-4-laptop.md	分号语法测试	ref 空指针
+⑤	weft/fact/2026-11-08/192220.163608-6-laptop.md	分号语法测试	带 fact 段的原文
+⑤	weft/fact/2026-11-08/192232.286204-7-laptop.md	分号语法测试	ref 空指针
+⑤	weft/fact/2026-11-08/192240.161061-9-laptop.md	分号语法测试	ref 空指针
+⑤	weft/2026-11-21/182217.156840-634-3060.md	裸探针	test from weft probe
+⑤	weft/2026-11-21/182319.081538-635-3060.md	裸探针	phone-side MCP write probe
+⑤	weft/2026-11-21/182342.826430-641-3060.md	裸探针	timing probe
+⑤	weft/2026-11-21/182604.212246-647-3060.md	裸探针	noauth write probe

@@ -1,0 +1,32 @@
+批次  源                   目标      轮次件/片/随笔   去重丢弃
+--------------------------------------------------------------------------
+①    chat/sessions        chat       35993 件
+②    chatall/record       chat        2860 件
+③    rec/sessions         record      6896 件
+④    dev/sessions         dev         1123 件
+⑤    weft main.record     weft        9039 件
+⑤b   weft main 根散片        weft          11 件   (重 2)
+⑦    old/qa               record      9062 件
+⑧    old/thought          chat       15272 片   (槽内已有 19109, 垃圾 0)
+⑧b   rec+dev/thought      record/dev      15 片   (槽内已有 0, 垃圾 0)
+⑩    chatall 松散           chat         490 件   (重轮次 259, 重随笔 1, 垃圾 343)
+       record=240  ops=73  fact=48  notes=42  entities=14  projects=14  people=12  events=10  law=7  present=6  qq-inbox=4  dogfood=3  probe=3  01-rebuilt.md=1  02-shape.md=1  03-method.md=1  04-names.md=1  05-about.md=1  06-when-to-write.md=1  README.md=1  SKILL.md=1  2026-11-11=1  qqmcp-e2e-verified-2026-11-11.md=1  qqmcp-setup-2026-11-11.md=1  qqmcp-wake-verified-2026-11-11.md=1  scope-probe.md=1  zero-memcp-wake-snippet-path.md=1
+⑥    weftmain 人设          weft          18 件   (重轮次 0, 重随笔 0, 垃圾 0)
+       weftmain=18
+⑨    old/{doc,notes}      chat        1516 件   (重轮次 678, 重随笔 433, 垃圾 1)
+       doc=1515  notes=1
+⑪    rec 松散               record         5 件   (重轮次 1, 重随笔 28, 垃圾 0)
+       rec=5
+⑫    dev 松散               dev          134 件   (重轮次 156, 重随笔 116, 垃圾 11)
+       dev=134
+--------------------------------------------------------------------------
+轮次件 64984 | 思维链片 15287 | 随笔 2163
+
+丢弃:
+   35993  chatall/sessions
+   34381  live/thought
+   16665  chatall/thought
+    6623  old/ref
+    4578  old/msg
+    2432  chatall/unclassified
+  100672  合计
