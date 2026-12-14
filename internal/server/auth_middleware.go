@@ -62,11 +62,6 @@ type Caller struct {
 	Gated string
 }
 
-// canRead / canWrite / canInject 是 cap 这一层的判定。
-//
-// 它只是「这张凭证最远能干到哪」，最终还要与 TOML 的权限取交集——
-// 所以凭证永远无法自己提权，只能收窄。
-func (c Caller) canRead() bool   { return hasCap(c.Cap, 'r') }
 func (c Caller) canWrite() bool  { return hasCap(c.Cap, 'w') }
 func (c Caller) canInject() bool { return hasCap(c.Cap, 'x') }
 

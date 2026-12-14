@@ -123,12 +123,16 @@ func TestUIRejectsBearerCredential(t *testing.T) {
 func TestMCPRejectsUISession(t *testing.T) {
 	srv, dataDir := newWebUIServer(t)
 	pw := srv.TakeBootstrapPassword()
-	// 首次登录必须改密，否则管理接口一律 403。
-	cookie := loginUI(t, srv, pw)
+	// 首次登录必须改密，否则管理接口一律 403——所以直接改成正式口令再登。
+	// 这里曾经先用引导口令登一次、再把返回的 cookie 丢掉：那一次登录拿到的
+	// 会话在改密时就被清空了，对后面的断言毫无作用。
+	if pw == "" {
+		t.Fatal("引导口令为空，无法验证首次登录路径")
+	}
 	if err := srv.passwords.Set("a-long-enough-password"); err != nil {
 		t.Fatal(err)
 	}
-	cookie = loginUI(t, srv, "a-long-enough-password")
+	cookie := loginUI(t, srv, "a-long-enough-password")
 
 	tok := mintRestricted(t, dataDir, auth.Claims{Sub: "zero", Cap: "rwx"})
 	_ = tok

@@ -7,8 +7,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"github.com/open-mcp-ai/zero-memcp/internal/memory"
 )
 
 // 对外写动作的 provenance 账本（issue #11）。
@@ -382,11 +380,6 @@ func parseIntPositive(s string) (int, error) {
 		return 0, fmt.Errorf("not positive")
 	}
 	return n, nil
-}
-
-// ledgerAddr 返回一条账本条目的块 ID（供测试与审计使用）。
-func ledgerAddr(project, branch, path string) string {
-	return memory.MakeID(project, branch, path)
 }
 
 func parseLedgerFlags(rest string, allowed map[string]bool) (vals map[string]string, unknown string) {

@@ -92,8 +92,7 @@ func keyRecordPayload(r keyRecord) string {
 // 读多写少（每次危险操作读一次，改钥时整体替换），所以用
 // atomic.Pointer 发布不可变快照，不加锁。
 type masterKeyring struct {
-	keys     atomic.Pointer[[]masterKey]
-	filePath string
+	keys atomic.Pointer[[]masterKey]
 	// issued / used 是一张票据只能使用一次的记录。
 	issued sync.Map // nonce -> expiresUnix
 	used   sync.Map // nonce -> usedUnix

@@ -3,6 +3,7 @@ package auth
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -31,8 +32,16 @@ func TestSecretPersistsAcrossLoads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if mode := info.Mode().Perm(); mode != 0o600 {
-		t.Fatalf("密钥权限应为 0600，实际 %04o", mode)
+	// 权限位只在 Unix 上有意义。
+	//
+	// Windows 的访问控制是 ACL，`os.WriteFile(..., 0o600)` 只落成「不是
+	// 只读」，Go 一律报 0666——断言在这里测到的是平台语义，不是代码。
+	// 真实的保护来自父目录的继承 ACL（`%USERPROFILE%\.zero-memcp` 默认
+	// 只有本人可写），而那由系统给，不由这一层设。
+	if runtime.GOOS != "windows" {
+		if mode := info.Mode().Perm(); mode != 0o600 {
+			t.Fatalf("密钥权限应为 0600，实际 %04o", mode)
+		}
 	}
 }
 

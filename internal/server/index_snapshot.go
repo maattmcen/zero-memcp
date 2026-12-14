@@ -165,14 +165,10 @@ func (s *Server) tryLoadIndexSnapshot(defaultBranch string) bool {
 			}
 		}
 	}
-	for key := range hdr.Heads {
-		if _, ok := current[key]; !ok {
-			// 快照里有、现在没有：那条分支被归档/删除了。
-			// 树快照里也就不该再有它——restoreTreesFromSnapshot
-			// 已经会因此拒绝。走到这里说明树快照没有它，安全。
-			continue
-		}
-	}
+	// 快照里有、现在没有的分支（被归档/删除）不必在这里处理：
+	// restoreTreesFromSnapshot 会因此拒绝整份树快照，走到这里说明
+	// 树快照本来就没有它。这里曾经有一个只做这件事的空循环——
+	// 每条分支都 `continue`，那个循环从来没有过作用。
 
 	// 优先用 zmb2 只读基座：mmap 打开，不解码进内存。
 	//
@@ -457,16 +453,6 @@ func (s *Server) tryLoadIndexSnapshot(defaultBranch string) bool {
 
 func splitKeyForLog(key string) string {
 	return strings.ReplaceAll(key, "\x00", "@")
-}
-
-// indexSubsetOf 检查索引里的每个 doc 都还在树里。
-func indexSubsetOf(idx *index.Index, live map[string]bool) bool {
-	for addr := range idx.AllDocs() {
-		if !live[addr] {
-			return false
-		}
-	}
-	return true
 }
 
 // saveIndexSnapshot 把当前索引落盘。

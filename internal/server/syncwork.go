@@ -241,19 +241,6 @@ func (w *workSyncState) noteBlocked(b blockedBlob) {
 	w.blocked.Store(k, b)
 }
 
-// blockedFor 返回某条分支上被卡住的命令。
-func (w *workSyncState) blockedFor(project, branch string) []blockedBlob {
-	var out []blockedBlob
-	w.blocked.Range(func(_, v any) bool {
-		if b, ok := v.(blockedBlob); ok && b.Project == project && b.Branch == branch {
-			out = append(out, b)
-		}
-		return true
-	})
-	sort.Slice(out, func(i, j int) bool { return out[i].Seq < out[j].Seq })
-	return out
-}
-
 // blockedAll 返回全部留证（供 status 汇总）。
 func (w *workSyncState) blockedAll() []blockedBlob {
 	var out []blockedBlob

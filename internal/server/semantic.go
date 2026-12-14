@@ -63,17 +63,6 @@ func isSemanticContent(path string) bool {
 	return false
 }
 
-// semanticLayers 是「内容自己声明的层」里，允许进语义索引的那些。
-//
-// 和路径白名单是**两个入口、同一个结果**：路径对了算进，
-// 内容自己写明是这几层之一也算进。
-var semanticLayers = map[string]bool{
-	"thought": true,
-	"record":  true,
-	"review":  true,
-	"fact":    true,
-}
-
 // isSemanticBlock 判断一个块该不该参与语义索引。
 //
 // 判据只有三条，全部是通用的，不需要知道「这个项目里有哪些业务类型」：
@@ -286,15 +275,6 @@ type quarantineEntry struct {
 	nextTry  time.Time
 	lastErr  string
 }
-
-// semanticModelName 写进 manifest：换模型必须换这个名字，
-// 旧缓存会因名字对不上自动判过期重建，不会新模型查旧向量。
-//
-// 为什么从 bge-small-zh 换到 LaBSE：实测前者跨语言只有 0.41
-// （中文问 vs 英文思考），同内容中文对中文能到 0.50——差了 0.09，
-// 直接导致 P0 在全库里被压到第 22 名。LaBSE 是 Google 专为跨语言
-// 句向量训练的模型，同一对文本实测 0.97。
-const semanticModelName = "LaBSE-int8"
 
 // vectorDirFor 返回某个模型专属的向量落盘目录。
 //
@@ -993,13 +973,6 @@ func (s *Server) blockExists(id string) bool {
 	return false
 }
 
-func (s *Server) semanticTime(id string) int64 {
-	if t := s.idxNow().DocTime(id); t != 0 {
-		return t
-	}
-	return 0
-}
-
 // addrToVirtualFor 把完整 ID 转成对调用方可见的虚拟地址。
 // 这里不判权限（调用方已经在别处判过），只做形态转换。
 func (s *Server) addrToVirtualFor(id string) string {
@@ -1057,12 +1030,6 @@ func (s *Server) snapshotTrees() []*memory.Tree {
 	out := make([]*memory.Tree, len(s.treeList()))
 	copy(out, s.treeList())
 	return out
-}
-
-// contentHash 给切片内容算个短指纹，用于增量更新判断。
-func contentHash(s string) string {
-	h := sha256.Sum256([]byte(s))
-	return hex.EncodeToString(h[:8])
 }
 
 // semanticChainConfig 把服务配置与环境变量组装成降级链。

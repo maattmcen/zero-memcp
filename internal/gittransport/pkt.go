@@ -46,51 +46,6 @@ func readPkt(r *bufio.Reader) (string, pktKind, error) {
 	return string(payload), pktData, nil
 }
 
-// readAdvertisementProtocol 判断服务端用的是哪个协议版本。
-//
-// v2 的广告第一行就是 "version 2"，之后是能力清单而不是 ref。
-// 这个判断必须放在读 ref 之前：把能力行当 ref 解析会得到一堆
-// 形如 "fetch=shallow" 的假分支。
-func readAdvertisementProtocol(r *bufio.Reader) (int, error) {
-	line, kind, err := readPkt(r)
-	if err != nil {
-		return 0, err
-	}
-	if kind == pktData {
-		trimmed := strings.TrimRight(line, "\n")
-		if trimmed == "version 2" {
-			return 2, nil
-		}
-	}
-	// 不是 v2：把这一帧放回去，交给 v0 的广告读取器。
-	return 0, errNotV2
-}
-
-var errNotV2 = fmt.Errorf("server did not use protocol v2")
-
-// v2Caps 解析 v2 能力广告，读到 flush 为止。
-func v2Caps(r *bufio.Reader) (map[string]string, error) {
-	caps := map[string]string{}
-	for {
-		line, kind, err := readPkt(r)
-		if err != nil {
-			return nil, err
-		}
-		if kind == pktFlush {
-			return caps, nil
-		}
-		if kind != pktData {
-			continue
-		}
-		line = strings.TrimRight(line, "\n")
-		if line == "" {
-			continue
-		}
-		key, value, _ := strings.Cut(line, "=")
-		caps[key] = value
-	}
-}
-
 // v2LsRefsRequest 请求 refs/heads/* 下的全部引用。
 //
 // 只要 ref-prefix heads：记忆库的分支全在 heads 下，把 tags/notes 也拉回来
@@ -180,7 +135,6 @@ func parseV2Pack(r *bufio.Reader) ([]byte, error) {
 var (
 	flushPkt = []byte("0000")
 	delimPkt = []byte("0001")
-	emptyPkt = []byte("0004")
 )
 
 // readSidebandPack 解复用 packfile 段。

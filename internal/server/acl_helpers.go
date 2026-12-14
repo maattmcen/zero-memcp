@@ -32,18 +32,6 @@ func (s *Server) branchVisible(c Caller, project, branch string) bool {
 	return true
 }
 
-// adminAllowed 报告这个身份能否做实例级管理动作。
-//
-// 两条来源：不受限的 root 凭证（老路子），或 ACL 里显式授予的 admin。
-// 后者让「AI 自己通过 MCP 配置实例」成为可能，而不必把一张全权凭证
-// 交给它——admin 是一次可撤销的授权，不是一个新身份。
-func (s *Server) adminAllowed(c Caller) bool {
-	if s.rootUnrestricted(c) {
-		return true
-	}
-	return s.aclActive() && s.acl.IsAdmin(c.Identity)
-}
-
 // virtualPath 返回一条块对这张凭证的「可写出口地址」。
 //
 // 挂载表里的分支用虚拟路径（chroot 语义，看到的是自己的世界）；

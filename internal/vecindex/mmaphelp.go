@@ -3,7 +3,6 @@ package vecindex
 // 两个小工具，避免 mmapfile.go 直接依赖 unsafe/math 的细节。
 
 import (
-	"math"
 	"unsafe"
 )
 
@@ -16,8 +15,6 @@ func bytesAsFloat32(raw []byte, n int) []float32 {
 	}
 	return unsafe.Slice((*float32)(unsafe.Pointer(&raw[0])), n)
 }
-
-func mathFloat32bits(v float32) uint32 { return math.Float32bits(v) }
 
 // bytesAsUint64 把一段映射区/缓冲区字节看成 []uint64，不复制。
 //

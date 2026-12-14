@@ -173,19 +173,6 @@ func pathHasSegment(path, want string) bool {
 	return rest[:i] == want
 }
 
-// repoOf 按项目取仓库，同一项目只 Get 一次。
-func repoOf(cache map[string]*gitstore.Repo, s *Server, project string) *gitstore.Repo {
-	if r, ok := cache[project]; ok {
-		return r
-	}
-	r, err := s.projects.Get(project)
-	if err != nil {
-		r = nil
-	}
-	cache[project] = r
-	return r
-}
-
 // execSession 列出一条会话的全部轮次。
 //
 // 排序按时间**正序**：回忆一条会话是从头读的。「最近 20 条」那种倒序

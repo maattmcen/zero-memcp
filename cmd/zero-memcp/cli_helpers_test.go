@@ -74,7 +74,11 @@ func TestResolveDataDir(t *testing.T) {
 	// ② 只给 -config 时，必须从配置文件里读，不能回退到 home
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "zero-memcp.toml")
-	cfgBody := "[server]\ndata = \"" + filepath.Join(dir, "fromcfg") + "\"\n" +
+	// 路径必须转成 TOML 能读的形状：反斜杠在双引号里是转义符，
+	// C:\Users\me 里的 \U 会被当成 Unicode 转义而报错。
+	// 这不是测试的便利——写入端（internal/config 的 tomlQuote）就是这么做的，
+	// 手写配置的人照抄真实配置文件的形状即可。
+	cfgBody := "[server]\ndata = \"" + filepath.ToSlash(filepath.Join(dir, "fromcfg")) + "\"\n" +
 		"[[project]]\nname = \"me\"\n" +
 		"[[user]]\nname = \"admin\"\npwd = \"me\"\n"
 	if err := os.WriteFile(cfgPath, []byte(cfgBody), 0o600); err != nil {

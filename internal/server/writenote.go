@@ -92,14 +92,13 @@ func (s *Server) writeNoteGitAt(kind, text, session, source string, c Caller, ex
 	targetProject, writeBranch, pol := plan.Project, plan.Branch, plan.Policy
 	treePrefix = plan.TreePrefix
 
-	if implicitKind {
-		// 落点决定类型：项目声明的第一个 kind 就是它的默认语义。
-		if len(pol.Kinds) > 0 {
-			kind = pol.Kinds[0]
-		} else {
-			kind = "fact"
-		}
-	} else if !pol.AllowsKind(kind) {
+	// kind 只剩一个作用：**拒绝**不该进库的写入（见上面的 instruction/rule，
+	// 以及这里的写入策略）。它不写进正文——正文是裸的，没有 frontmatter。
+	//
+	// 这里曾经把「落点声明的第一个 kind」赋回 kind，当作默认类型。那行没有任何
+	// 去处：赋值之后函数再也不读它。空 kind 的语义由此只剩「调用方没表态」，
+	// 而没表态本来就不需要校验——策略只约束**声明出来的**种类。
+	if !implicitKind && !pol.AllowsKind(kind) {
 		return "", "", "", false, fmt.Errorf("kind %q is not allowed by this project's write policy (allowed: %s)",
 			kind, strings.Join(pol.Kinds, " / "))
 	}
@@ -955,104 +954,4 @@ func dedupText(text string) string {
 	}
 	// 用 \x00 分隔，避免 layer="a"+part="b" 与 layer="ab"+part="" 撞车。
 	return fm.Layer + "\x00" + fm.Part + "\x00" + strings.TrimSpace(body)
-}
-
-// parseSliceMeta 从切片正文里取回 kind / 正文。
-//
-// 只认我们自己的格式（frontmatter 后空行接正文）。不是这个格式的
-// 文件（README、SKILL.md、人写的叙事）一律返回空 text，不参与判重——
-// 它们本来就不会被 put 重复写入。
-//
-// 早先还额外返回 session，供指纹使用。现在指纹不看 session，
-// 也就不必从历史切片里把它读回来——旧切片里可能还带着 session 行，
-// 没有任何影响，就当普通 frontmatter 跳过。
-func parseSliceMeta(content string) (kind, text string) {
-	if !strings.HasPrefix(content, "---\n") {
-		return "", ""
-	}
-	end := strings.Index(content[4:], "\n---\n")
-	if end < 0 {
-		return "", ""
-	}
-	fm := content[4 : 4+end]
-	body := content[4+end+5:]
-	for _, line := range strings.Split(fm, "\n") {
-		k, v, ok := strings.Cut(line, ":")
-		if !ok {
-			continue
-		}
-		switch strings.TrimSpace(k) {
-		case "kind":
-			kind = strings.TrimSpace(v)
-		}
-	}
-	text = strings.TrimSpace(body)
-	if text == "" {
-		return "", ""
-	}
-	return kind, text
-}
-
-// treePrefixOfPath 从切片路径反推它所在的子树。
-//
-// 切片路径形如 [<tree>/]YYYY-MM-DD/HHMMSS.mmm-endpoint.md（date 布局）
-// 或 [<tree>/]HHMMSS.mmm-endpoint.md（flat 布局）。判重键必须带子树，
-// 否则同一段正文写进两棵不同的树会被判成重复，只留下一条。
-// treePrefixOfPath 从切片路径里剥出树前缀。
-//
-// 路径形态是 <树前缀>/<日期>/<槽>/<文件名>，槽这一层是分槽之后才有的，
-// 而**老数据没有槽**（<树前缀>/<日期>/<文件名>）。两种都要认：
-// 判重表在启动时是按路径重建的，认错一层就等于把整棵树的判重键算歪，
-// 表现为「重启后同一段正文又写了一份」。
-func treePrefixOfPath(path string) string {
-	segs := strings.Split(strings.Trim(path, "/"), "/")
-	if len(segs) == 0 {
-		return ""
-	}
-	// 文件名永远在最后一段，先剥掉。
-	segs = segs[:len(segs)-1]
-	if len(segs) == 0 {
-		return ""
-	}
-	// 末尾是槽（三位数字）就再剥一层。
-	if isSlotDir(segs[len(segs)-1]) {
-		segs = segs[:len(segs)-1]
-	}
-	// 末尾是日期就再剥一层。
-	if len(segs) > 0 && isDateDir(segs[len(segs)-1]) {
-		segs = segs[:len(segs)-1]
-	}
-	return strings.Join(segs, "/")
-}
-
-// isSlotDir 判断一个路径段是不是槽名（三位数字，000~143）。
-//
-// 必须严格限定形状：树前缀里完全可能出现别的东西，
-// 把任意短数字串当槽会误剥一层，把判重键算到别的树上去。
-func isSlotDir(s string) bool {
-	if len(s) != 3 {
-		return false
-	}
-	for i := 0; i < 3; i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return false
-		}
-	}
-	return true
-}
-
-// isDateDir 判断一个路径段是不是 YYYY-MM-DD。
-func isDateDir(s string) bool {
-	if len(s) != 10 || s[4] != '-' || s[7] != '-' {
-		return false
-	}
-	for i, c := range s {
-		if i == 4 || i == 7 {
-			continue
-		}
-		if c < '0' || c > '9' {
-			return false
-		}
-	}
-	return true
 }

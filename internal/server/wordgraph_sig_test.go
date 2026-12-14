@@ -20,7 +20,10 @@ func TestRelatedDropsIdenticalRows(t *testing.T) {
 			{Word: "咋样", Weight: 1}, {Word: "score", Weight: 0.99},
 		}
 	}
-	if neighborSig(same()) != neighborSig(same()) {
+	// 两次独立构造：同样的邻居列表必须给出同样的指纹——判据要确定性，
+	// 否则同一份数据在不同请求里会时折时不折。
+	first, second := neighborSig(same()), neighborSig(same())
+	if first != second {
 		t.Fatal("同样的邻居列表应给出同样的指纹")
 	}
 	// 权重不同但词名相同也算同一行：权重差一点点的重复行同样是零信息。

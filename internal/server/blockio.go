@@ -45,14 +45,6 @@ func (s *Server) readBlock(b memory.Block) ([]byte, error) {
 	return b.Read()
 }
 
-// splitAddr 把地址拆成项目名与树内路径。
-//
-// 项目名由配置声明，可以是 "me" 也可以是 "blackegg/me" 甚至 "a/b/c"。
-// 这里按「最长前缀匹配」剥离，所以代码不需要假设层级数。
-func (s *Server) splitAddr(addr string) (project, path string, err error) {
-	return s.splitAddrPwd(addr, "")
-}
-
 // splitAddrPwd 是带默认工作目录的版本。
 //
 // 给了 pwd 且地址不以任何已声明项目开头时，把地址当成 pwd 下的相对路径。
@@ -305,9 +297,6 @@ func (s *Server) projectOfAddr(addr string) string {
 	}
 	return ""
 }
-
-// projectOfBlock 返回块所属的项目名。
-func projectOfBlock(b memory.Block) string { return b.Project }
 
 // addrToVirtual 把内部地址（"project/path"）结合分支翻成虚拟地址。
 func (s *Server) addrToVirtual(addr, branch string, c Caller) string {

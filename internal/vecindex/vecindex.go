@@ -45,9 +45,6 @@ const (
 // 从模型实测得出，manifest 里记录，载入时校验一致才接受。
 const Dim = 768
 
-// vecBytes 依赖运行时维度，用函数表达。
-func vecBytes(dim int) int64 { return int64(dim) * 4 }
-
 // Hit 是一条检索命中。
 type Hit struct {
 	ID    string  // 块的完整 ID，形如 project@branch/path

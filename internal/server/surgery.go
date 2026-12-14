@@ -498,27 +498,6 @@ func verbName(isMove bool) string {
 	return "cp"
 }
 
-func baseName(p string) string {
-	if i := strings.LastIndex(p, "/"); i >= 0 {
-		return p[i+1:]
-	}
-	return p
-}
-
-// modeOf 查出某分支下某路径的模式位。
-func modeOf(repo *gitstore.Repo, branch, path string) gitstore.Mode {
-	entries, err := repo.List(branch)
-	if err != nil {
-		return gitstore.ModeContent
-	}
-	for _, e := range entries {
-		if e.Path == path {
-			return e.Mode
-		}
-	}
-	return gitstore.ModeContent
-}
-
 // parseBranchAddr 解析地址。
 //
 //	<project>@<branch>/<path>   显式指定分支

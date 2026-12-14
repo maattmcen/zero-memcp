@@ -292,11 +292,6 @@ func (s *Server) branchLocked(project, branch string) bool {
 	return locked
 }
 
-// readableBlock 判断调用者能否读某个块。
-func (s *Server) readableBlock(c Caller, b memory.Block) bool {
-	return s.allowed(c, b.Project, b.Branch, configBitRead)
-}
-
 // executableBlock 判断调用者能否把某个块当规则执行（注入系统提示）。
 //
 // 注入是 x 位：一张没有 x 的凭证拿不到任何规则块，

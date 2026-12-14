@@ -1,11 +1,8 @@
 package server
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"net"
-	"strings"
 )
 
 // 拒绝的种类。这是**给调用方分支用的**，不是给人看的措辞。
@@ -45,19 +42,9 @@ func (r *Refusal) Error() string { return r.Detail }
 // Unwrap 让 errors.Is/As 在链上也认得出种类。
 func (r *Refusal) Unwrap() error { return nil }
 
-// refuse 构造一次拒绝。detail 允许为空（有些站点只给结构化事实）。
-func refuse(kind RefusalKind, detail string, data map[string]any) *Refusal {
-	return &Refusal{Kind: kind, Detail: detail, Data: data}
-}
-
 // refusef 是带格式化的 refused。
 func refusef(kind RefusalKind, data map[string]any, format string, args ...any) *Refusal {
 	return &Refusal{Kind: kind, Detail: fmt.Sprintf(format, args...), Data: data}
-}
-
-// notFoundf / forbiddenf / invalidf / unavailablef 是各站点的主要入口。
-func notFoundf(data map[string]any, format string, args ...any) *Refusal {
-	return refusef(RefusalNotFound, data, format, args...)
 }
 
 func forbiddenf(data map[string]any, format string, args ...any) *Refusal {
@@ -66,10 +53,6 @@ func forbiddenf(data map[string]any, format string, args ...any) *Refusal {
 
 func invalidf(data map[string]any, format string, args ...any) *Refusal {
 	return refusef(RefusalInvalidArgument, data, format, args...)
-}
-
-func unavailablef(data map[string]any, format string, args ...any) *Refusal {
-	return refusef(RefusalUnavailable, data, format, args...)
 }
 
 // mcpCodeOf 把种类映射成 JSON-RPC 数值码。
@@ -114,25 +97,6 @@ func asRefusal(err error) *Refusal {
 	return nil
 }
 
-// wrapTransport 把网络类失败标成 unavailable。
-//
-// 只做一件事：给已知的传输失败补上种类，其余原样返回。
-// 判断依据是错误链（context deadline、net.Error），不是文案。
-func wrapTransport(err error, what string) error {
-	if err == nil {
-		return nil
-	}
-	if r := asRefusal(err); r != nil {
-		return err
-	}
-	var nerr net.Error
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) ||
-		(errors.As(err, &nerr) && nerr.Timeout()) {
-		return unavailablef(map[string]any{"target": what}, "%s: %v", what, err)
-	}
-	return err
-}
-
 // refusalMeta 给出结果里 _meta 需要的机器可判字段。
 //
 // 为什么放 _meta 而不是 structuredContent：MCP 的 structuredContent 是
@@ -157,9 +121,4 @@ func metaFor(r TermResult) map[string]any {
 		return refusalMeta(true, reason)
 	}
 	return refusalMeta(false, "")
-}
-
-// refusalReasonOf 把「什么都没查到」的原因压成一个词，供 _meta 使用。
-func refusalReasonOf(kind RefusalKind) string {
-	return strings.TrimSpace(string(kind))
 }

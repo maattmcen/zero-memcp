@@ -44,8 +44,6 @@ import (
 	"github.com/open-mcp-ai/zero-memcp/internal/gitstore"
 )
 
-type move struct{ from, to string } // to == "" 表示删除
-
 func main() {
 	repoPath := flag.String("repo", "", "仓库路径（.git 目录）")
 	src := flag.String("src", "", "源分支")

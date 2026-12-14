@@ -293,16 +293,6 @@ func (s *Server) roleBind(body string) (TermResult, error) {
 	}, nil
 }
 
-// roleNoteForRequest 把「本次调用声明了 role」这件事做成一行可审计的说明。
-//
-// 只在显式声明时返回内容：绝大多数调用没有 role，不该多一行噪声。
-func roleNoteForRequest(c Caller) string {
-	if c.Role == "" {
-		return ""
-	}
-	return "role: " + c.Role
-}
-
 func plural(n int) string {
 	if n == 1 {
 		return "y"

@@ -3,7 +3,6 @@ package gitstore
 import (
 	"encoding/json"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 )
@@ -133,22 +132,6 @@ func (cp *checkpoint) pick(only map[string]bool, out map[string]int64) int {
 		n++
 	}
 	return n
-}
-
-// sortedPaths 把 map 的键排序（写 checkpoint 时让输出稳定）。
-func sortedPaths(m map[string]int64) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
-
-// logCheckpointFailure 记一次锚点写入失败（只是加速失效，不影响正确性）。
-func (r *Repo) logCheckpointFailure(ref string, err error) {
-	// 有意静默：锚点写不进去只意味着下次遍历慢一点，不是错误。
-	_, _ = ref, err
 }
 
 // TagObject 是一个已解析的 annotated tag。

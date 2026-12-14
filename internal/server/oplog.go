@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -635,18 +634,4 @@ func (s *Server) resetOpLogToCommit(project, branch string, repo *gitstore.Repo,
 		// 但会让命令流继续增长，而且对端的基准迟迟对不上。
 		s.logf("oplog: reset %s@%s to tree %s failed: %v", project, branch, shortSHA(tree), err)
 	}
-}
-
-// opSeqFrom 解析对端报来的位点。
-func opSeqFrom(v any) int64 {
-	switch t := v.(type) {
-	case float64:
-		return int64(t)
-	case int64:
-		return t
-	case string:
-		n, _ := strconv.ParseInt(t, 10, 64)
-		return n
-	}
-	return 0
 }

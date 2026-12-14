@@ -159,7 +159,11 @@ func resolveDataDir(explicitData, configPath string) (string, error) {
 			return "", fmt.Errorf("load config %s: %w", configPath, err)
 		}
 		if f.Server.Data != "" {
-			return f.Server.Data, nil
+			// 归一成原生形状：配置文件里通常写正斜杠（TOML 里反斜杠要转义），
+			// 而 home 回退走 filepath.Join 得的是反斜杠。同一个目录两种拼法
+			// 会在下游变成两个不同的字符串（日志、锁文件、daemon 对比），
+			// 而它们在文件系统上是同一个地方。
+			return filepath.Clean(f.Server.Data), nil
 		}
 	}
 	home, err := os.UserHomeDir()

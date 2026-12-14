@@ -261,10 +261,6 @@ func (r *Repo) Locker() Locker {
 	return r.lockerBox.Load().locker
 }
 
-func (r *Repo) lockNode(ref, dir string) (func(), error) {
-	return r.Locker().LockNode(ref, dir)
-}
-
 const (
 	// dirtyQueueCapacity 是队列条数上限。
 	//
@@ -1440,46 +1436,6 @@ func (r *Repo) writeTreeItems(items []treeItem) (string, error) {
 		return r.writeObject("tree", nil)
 	}
 	return r.writeObject("tree", serializeTree(items))
-}
-
-// rebuildAncestors 从 patched 出发自底向上重建祖先目录，返回新的根 tree。
-//
-// 只处理「被工作层节点触及的目录」的祖先链，深度通常 2~4 层，
-// 与树的规模无关。
-func (r *Repo) rebuildAncestors(baseTree string, patched map[string]string) (string, error) {
-	if sha, ok := patched[""]; ok {
-		return sha, nil
-	}
-	// 找出所有需要重建的祖先目录（patched 里每个目录的父目录链）。
-	pending := map[string]bool{}
-	for dir := range patched {
-		for dir != "" {
-			dir, _ = splitDirName(dir)
-			pending[dir] = true
-		}
-	}
-	dirs := make([]string, 0, len(pending))
-	for d := range pending {
-		dirs = append(dirs, d)
-	}
-	sortDirtyDirsDeepFirst(dirs)
-
-	for _, dir := range dirs {
-		items, err := r.cleanItemsAt(baseTree, dir)
-		if err != nil {
-			return "", err
-		}
-		items = patchChildDirs(items, dir, patched)
-		sha, err := r.writeTreeItems(items)
-		if err != nil {
-			return "", err
-		}
-		patched[dir] = sha
-	}
-	if sha, ok := patched[""]; ok {
-		return sha, nil
-	}
-	return baseTree, nil
 }
 
 // objectTime 取一个对象文件的修改时间（Unix 秒），取不到返回 0。

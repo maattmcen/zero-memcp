@@ -43,7 +43,6 @@ import (
 // 唯一的锁是 open/close 时的文件句柄，而那是启动/关闭期的一次性动作。
 type diskIndex struct {
 	rd    *v2Reader
-	buf   []byte
 	unmap func()
 
 	// termTbl 是词表字符串的一次性解包（见 termTable）。
@@ -356,15 +355,6 @@ func (d *diskIndex) docLenOf(addr string) int {
 	return n
 }
 
-func (d *diskIndex) docSizeOf(addr string) int {
-	i, ok := d.docIdx(addr)
-	if !ok {
-		return 0
-	}
-	_, sz, _ := d.rd.docLayout(i)
-	return sz
-}
-
 func (d *diskIndex) docTimeOf(addr string) int64 {
 	i, ok := d.docIdx(addr)
 	if !ok {
@@ -533,23 +523,6 @@ func (d *diskIndex) allAddrs() []string {
 	for i := 0; i < n; i++ {
 		out[i] = d.rd.addr(i)
 	}
-	return out
-}
-
-// allTerms 返回全部词。
-func (d *diskIndex) allTerms() []Token {
-	n := d.rd.countTerms()
-	out := make([]Token, n)
-	for i := 0; i < n; i++ {
-		out[i] = Token(d.rd.term(i))
-	}
-	return out
-}
-
-// sortedTerms 返回排好序的词表，供 WriteV2 使用。
-func (d *diskIndex) sortedTerms() []Token {
-	out := d.allTerms()
-	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
 	return out
 }
 

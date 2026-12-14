@@ -60,46 +60,7 @@ import (
 
 const binV2Magic = "zmb2"
 
-// 各部分在文件里的偏移量，由 header 计算得出。
-type v2Layout struct {
-	docs, terms int
-
-	addrsOff, addrOffOff   int
-	termsOff, termOffOff   int
-	docTableOff            int
-	postOffOff, postCntOff int
-	tokOffOff, tokCntOff   int
-	postsOff, toksOff      int
-	postsCount, toksCount  int
-	total                  int
-}
-
 const v2HeaderSize = 20 // magic4 + ver4 + docs4 + terms4 + pad4
-
-// v2LayoutFor 按各表规模算出整体布局。
-//
-// 抽成纯函数是为了让写端和读端用同一份计算：两处各写一遍，某天
-// 一边改了字段顺序，读端会把 token 偏移当成倒排偏移用——症状是
-// 「搜索返回了别的文档的词」，完全不报错。
-func v2LayoutFor(docs, terms, postsCount, toksCount int) v2Layout {
-	var l v2Layout
-	l.docs, l.terms = docs, terms
-	l.postsCount, l.toksCount = postsCount, toksCount
-
-	off := v2HeaderSize
-	l.addrsOff = off
-	off += 0 // addrs 是变长区，先占位；其长度由 writeV2 填入
-	l.termsOff = 0
-	l.docTableOff = 0
-	l.postOffOff = 0
-	l.postCntOff = 0
-	l.tokOffOff = 0
-	l.tokCntOff = 0
-	l.postsOff = 0
-	l.toksOff = 0
-	l.total = 0
-	return l
-}
 
 // v2Reader 是快照上的只读视图。
 //

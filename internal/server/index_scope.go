@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/open-mcp-ai/zero-memcp/internal/memory"
@@ -223,14 +222,6 @@ func (s *Server) unknownScopeError(scope string, c Caller) error {
 	return invalidf(map[string]any{"scope": scope, "project": proj, "branch": branch, "reason": "no_such_branch"},
 		"recall --scope: %s has no branch %q.\nBranches: %s%s",
 		proj, branch, strings.Join(names, ", "), hint)
-}
-
-// indexCounters 是后台构建期间对外的原子计数。
-//
-// 用 atomic 而不是 mutex：与 index.Index 的纪律一致——读侧永不阻塞写侧。
-type indexCounters struct {
-	done  atomic.Int64
-	total atomic.Int64
 }
 
 // indexScopeFingerprint 是当前 [index] 范围的稳定指纹。

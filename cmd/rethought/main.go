@@ -42,8 +42,6 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"flag"
 	"fmt"
 	"os"
@@ -392,31 +390,6 @@ func pickNearest(rounds map[string]*round, dirs []string, date, stampless string
 // （它是一行引用），而 q.md 保留原换行。不归一化就只有单行问题能配上。
 func normalizeSpace(s string) string {
 	return strings.Join(strings.Fields(s), " ")
-}
-
-// sanitizeSession 必须与 internal/server 的同名函数逐字节一致。
-func sanitizeSession(session string) string {
-	session = strings.TrimSpace(session)
-	if session == "" {
-		return ""
-	}
-	const safe = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-"
-	var b strings.Builder
-	for i := 0; i < len(session); i++ {
-		c := session[i]
-		if strings.IndexByte(safe, c) >= 0 {
-			b.WriteByte(c)
-			continue
-		}
-		b.WriteString("%")
-		b.WriteString(strings.ToUpper(hex.EncodeToString([]byte{c})))
-	}
-	out := b.String()
-	if len(out) > 96 {
-		sum := sha256.Sum256([]byte(session))
-		out = out[:64] + "-" + hex.EncodeToString(sum[:4])
-	}
-	return out
 }
 
 func fail(format string, args ...any) {

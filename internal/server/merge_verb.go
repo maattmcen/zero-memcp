@@ -2,7 +2,6 @@ package server
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 )
 
@@ -93,46 +92,4 @@ func (s *Server) execMerge(rest string, c Caller) (TermResult, error) {
 		structured["conflicts"] = res.Conflicts
 	}
 	return TermResult{Text: strings.TrimRight(sb.String(), "\n"), Structured: structured}, nil
-}
-
-// mergeCandidates 列出某个项目里「有远端跟踪引用且与本地分叉」的分支。
-// merge 无参数时的建议输出用。
-func (s *Server) mergeCandidates(c Caller, project string) []string {
-	repo, err := s.projects.Get(project)
-	if err != nil {
-		return nil
-	}
-	refs, err := repo.Refs("refs/remotes/")
-	if err != nil {
-		return nil
-	}
-	var out []string
-	seen := map[string]bool{}
-	for _, ref := range refs {
-		// refs/remotes/<remote>/<branch> -> branch
-		rest := strings.TrimPrefix(ref, "refs/remotes/")
-		slash := strings.Index(rest, "/")
-		if slash <= 0 {
-			continue
-		}
-		branch := rest[slash+1:]
-		if seen[branch] {
-			continue
-		}
-		seen[branch] = true
-		local, err := repo.Resolve("refs/heads/" + branch)
-		if err != nil || local == "" {
-			continue
-		}
-		remoteSHA := repo.RemoteRef(rest[:slash], branch)
-		if remoteSHA == "" || remoteSHA == local {
-			continue
-		}
-		if !s.allowed(c, project, branch, configBitRead) {
-			continue
-		}
-		out = append(out, branch)
-	}
-	sort.Strings(out)
-	return out
 }

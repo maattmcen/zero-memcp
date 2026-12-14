@@ -376,24 +376,3 @@ func readShardManifest(dir string) *shardManifest {
 	}
 	return &m
 }
-
-// groupByShard 把条目按分片键分组，并返回排好序的键。
-func groupByShard(entries []shardEntry) (map[string][]shardEntry, []string) {
-	groups := map[string][]shardEntry{}
-	for _, e := range entries {
-		key, ok := shardKeyFor(e.id)
-		if !ok {
-			continue
-		}
-		groups[key] = append(groups[key], e)
-	}
-	keys := make([]string, 0, len(groups))
-	for k := range groups {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		sort.Slice(groups[k], func(i, j int) bool { return groups[k][i].id < groups[k][j].id })
-	}
-	return groups, keys
-}

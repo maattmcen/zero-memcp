@@ -292,24 +292,6 @@ func parseGitPath(p string) (project, action string, err error) {
 	return project, action, nil
 }
 
-// projectVisible 报告该凭证能否看到这个项目。
-//
-// 默认规则（整仓 clone 保守门）：必须能读每一条活跃分支，否则
-// fail-closed 拒掉。这是为了防止「只挂了开发分支的人 clone 整仓，
-// 客户端误以为自己拿到了全部历史、随后以缺失的历史为基准生成补丁」。
-//
-// 部分分支开关：当 URL 带 `?partial=1`（或 `?single_branch=1`）时，
-// 降级为「任意一条分支可读即可」——客户端明确知晓自己在做单分支
-// 或受限克隆，比如：
-//
-//	git clone --single-branch -b main.shared http://host/repos/p.git?partial=1
-//
-// 广告本身始终按凭证逐条过滤（AdvertiseRefsFiltered）：看不见的分支
-// 绝不出现在广告里，因此开关打开也不会泄漏不可读分支的内容。
-func (s *Server) projectVisible(c Caller, project string) bool {
-	return s.projectVisibleWithMode(c, project, false)
-}
-
 func (s *Server) projectVisibleWithMode(c Caller, project string, allowPartial bool) bool {
 	repo, err := s.projects.Get(project)
 	if err != nil {
@@ -352,17 +334,16 @@ func extractURLToken(r *http.Request) string {
 		return v
 	}
 	raw := r.URL.Path + "?" + r.URL.RawQuery
-	for {
-		i := strings.Index(raw, "token=")
-		if i < 0 {
-			return ""
-		}
-		rest := raw[i+len("token="):]
-		if j := strings.IndexAny(rest, "/&?#"); j >= 0 {
-			return rest[:j]
-		}
-		return rest
+	// 不需要循环：找到第一个 token= 之后每条分支都返回了。
+	i := strings.Index(raw, "token=")
+	if i < 0 {
+		return ""
 	}
+	rest := raw[i+len("token="):]
+	if j := strings.IndexAny(rest, "/&?#"); j >= 0 {
+		return rest[:j]
+	}
+	return rest
 }
 
 // fullPath 把 Path 和 RawQuery 拼回客户端真正请求的样子。

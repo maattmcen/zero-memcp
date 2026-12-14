@@ -377,11 +377,13 @@ func (r *Repo) readAtType(idx *packIdx, off int64) (string, int64, error) {
 		return objTypeName(typ), size, nil
 	}
 	// delta 的基对象也是 delta：继续往上找
-	br := newByteReader(f)
+	//
+	// 先 seek 再造 reader：byteReader 不读任何东西，但它必须从 off 开始。
+	// 这里曾经在 seek 之前先造一个又立刻覆盖掉——无害，只是那行对谁都没用。
 	if _, err := f.Seek(off, io.SeekStart); err != nil {
 		return "", 0, err
 	}
-	br = newByteReader(f)
+	br := newByteReader(f)
 	_, _, _ = readObjHeader(br)
 	if typ == 6 {
 		rel, err := br.readVarintOffset()

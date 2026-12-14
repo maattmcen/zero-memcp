@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"sort"
 	"sync/atomic"
 )
 
@@ -177,20 +176,4 @@ func (s *Server) saveOpSyncState() error {
 		return err
 	}
 	return os.Rename(tmp, path)
-}
-
-// watermarkKeys 返回当前全部水位键（按字典序），供 status 与测试使用。
-func (s *Server) watermarkKeys() []string {
-	if s.workSync == nil {
-		return nil
-	}
-	seen := map[string]bool{}
-	s.workSync.out.Range(func(k, _ any) bool { seen[k.(string)] = true; return true })
-	s.workSync.in.Range(func(k, _ any) bool { seen[k.(string)] = true; return true })
-	out := make([]string, 0, len(seen))
-	for k := range seen {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }

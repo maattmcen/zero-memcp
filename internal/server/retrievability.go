@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/open-mcp-ai/zero-memcp/internal/gitstore"
-	"github.com/open-mcp-ai/zero-memcp/internal/memory"
 )
 
 // lsMaxEntries 是 ls 一次最多列出的条目数。
@@ -57,10 +56,7 @@ func (s *Server) branchCandidates(repo *gitstore.Repo, path string, c Caller, pr
 
 // 正文里的时间戳：frontmatter 的 at:/created:，RFC3339 或带时区偏移。
 var (
-	reAt      = regexp.MustCompile(`(?m)^\s*(?:[-*]?\s*)?(?:at|created):\s*(\d{4}-\d{2}-\d{2}[T ][0-9:+\-.Z:]+)`)
-	reDateDir = regexp.MustCompile(`(\d{4}-\d{2}-\d{2})`)
-	// 文件名里的紧凑时间：124946.679516-1986-hostA.md → 12:49:46.679516
-	reFileTime = regexp.MustCompile(`(?:^|/)(\d{6})(?:\.(\d+))?[^/]*\.md$`)
+	reAt = regexp.MustCompile(`(?m)^\s*(?:[-*]?\s*)?(?:at|created):\s*(\d{4}-\d{2}-\d{2}[T ][0-9:+\-.Z:]+)`)
 )
 
 // sliceAtTime 解析一条切片真正代表的事件时间。
@@ -89,14 +85,4 @@ func sliceAtTime(content, path string) int64 {
 		return t.Unix()
 	}
 	return 0
-}
-
-// contentAtForLog 只为 log 的排序服务：读一次正文取事件时间。
-// 失败时返回 0，由调用方回退 commit 时间。
-func (s *Server) contentAtForLog(b memory.Block) int64 {
-	data, err := s.readBlock(b)
-	if err != nil {
-		return 0
-	}
-	return sliceAtTime(string(data), b.Path)
 }

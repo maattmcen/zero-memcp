@@ -216,64 +216,6 @@ func serializeTree(items []treeItem) []byte {
 	return buf.Bytes()
 }
 
-// treeNode 是构建树时的内存节点。
-type treeNode struct {
-	blobs map[string]treeItem
-	dirs  map[string]*treeNode
-}
-
-func newTreeNode() *treeNode {
-	return &treeNode{blobs: map[string]treeItem{}, dirs: map[string]*treeNode{}}
-}
-
-// insert 把一条 (路径, 模式, SHA) 放进树里。
-func (n *treeNode) insert(path, mode, sha string) error {
-	parts := strings.Split(path, "/")
-	cur := n
-	for i, p := range parts {
-		if p == "" {
-			return fmt.Errorf("path contains an empty segment: %q", path)
-		}
-		if i == len(parts)-1 {
-			if _, isDir := cur.dirs[p]; isDir {
-				return fmt.Errorf("path %q conflicts with an existing directory", path)
-			}
-			cur.blobs[p] = treeItem{mode: mode, name: p, sha: sha}
-			return nil
-		}
-		next, ok := cur.dirs[p]
-		if !ok {
-			if _, isBlob := cur.blobs[p]; isBlob {
-				return fmt.Errorf("path %q conflicts with an existing file", path)
-			}
-			next = newTreeNode()
-			cur.dirs[p] = next
-		}
-		cur = next
-	}
-	return nil
-}
-
-// write 递归把节点写成 tree 对象，返回根 tree 的 SHA。
-func (n *treeNode) write(r *Repo) (string, error) {
-	var items []treeItem
-	for name, it := range n.blobs {
-		items = append(items, treeItem{mode: it.mode, name: name, sha: it.sha})
-	}
-	for name, sub := range n.dirs {
-		sha, err := sub.write(r)
-		if err != nil {
-			return "", err
-		}
-		items = append(items, treeItem{mode: "40000", name: name, sha: sha})
-	}
-	if len(items) == 0 {
-		// 空树是合法对象，SHA 固定为 4b825dc642cb6eb9a060e54bf8d69288fbee4904
-		return r.writeObject("tree", nil)
-	}
-	return r.writeObject("tree", serializeTree(items))
-}
-
 // loadTree 把一个 tree（含子树）摊平成 路径 → 条目。
 func (r *Repo) loadTree(sha, prefix string, out map[string]Entry) error {
 	if sha == "" {

@@ -149,7 +149,7 @@ func (s *Server) execPut(rest string, c Caller) (TermResult, error) {
 	target := strings.Join(kept, " ")
 
 	if isRef {
-		return s.putRef(target, refAddr, session, branchFlag, c)
+		return s.putRef(target, refAddr, session, c)
 	}
 	if atRaw != "" {
 		at, perr := time.Parse(time.RFC3339Nano, atRaw)
@@ -574,7 +574,7 @@ func (s *Server) putResult(spec putSpec, paths []string, proj, branch string, ne
 // 引用不复制正文：记忆只有一份，指针可以有很多条。
 // 但指针必须指向一份还活着的切片——悬空指针在 gc 之后就成了死链，
 // 而那时已经没人能解释它原本指向什么。
-func (s *Server) putRef(target, refAddr, session, branch string, c Caller) (TermResult, error) {
+func (s *Server) putRef(target, refAddr, session string, c Caller) (TermResult, error) {
 	// 相对地址按 <tree> 解析，不按调用方的默认分支。
 	//
 	// 2026-12-10 狗粮实测：`ref BlackEggAI/zero@dogfood.0 <刚 put 出来的
@@ -1274,7 +1274,7 @@ func (s *Server) execRef(rest string, c Caller) (TermResult, error) {
 	}
 	refAddr := positional[len(positional)-1]
 	tree := strings.Join(positional[:len(positional)-1], " ")
-	return s.putRef(tree, refAddr, session, c.Branch, c)
+	return s.putRef(tree, refAddr, session, c)
 }
 
 // putResultMany 把一次多片写入渲染成一条回复。

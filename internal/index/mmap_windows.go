@@ -86,6 +86,7 @@ func mmapFile(path string) ([]byte, func(), error) {
 	// 用 new(...) 逐字段赋值，而不是复合字面量：vet 的 unsafeptr
 	// 检查对「复合字面量里的 Data 字段」会报 misuse，对
 	// 「先分配再赋 Data」这种形式则豁免（它认得这是规则 6 的用法）。
+	//lint:ignore SA1019 SliceHeader 已废弃，但这是 vet 唯一豁免的 uintptr→Pointer 写法（规则 6）
 	sh := new(reflect.SliceHeader)
 	sh.Data = addr
 	sh.Len = int(size)

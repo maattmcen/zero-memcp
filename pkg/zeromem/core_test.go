@@ -40,7 +40,12 @@ func newCore(t *testing.T, mutate func(*Options)) *Core {
 	dir := t.TempDir()
 	dataDir := filepath.Join(dir, "data")
 	cfgPath := filepath.Join(dir, "zero-memcp.toml")
-	if err := os.WriteFile(cfgPath, []byte(fmt.Sprintf(minimalConfig, dataDir)), 0o600); err != nil {
+	// 路径必须转成 TOML 能读的形状：反斜杠在双引号里是转义符，
+	// C:\Users\me 里的 \U 会被当成 Unicode 转义而报错。这不是测试的
+	// 便利——config.Setup 写配置时做的就是 ToSlash，手写的人照抄真实
+	// 配置文件的形状即可。
+	cfg := fmt.Sprintf(minimalConfig, filepath.ToSlash(dataDir))
+	if err := os.WriteFile(cfgPath, []byte(cfg), 0o600); err != nil {
 		t.Fatalf("写配置: %v", err)
 	}
 	opts := Options{

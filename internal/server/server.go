@@ -2506,11 +2506,6 @@ func buildToolResult(r TermResult, wantText, wantStructured bool) map[string]any
 	return res
 }
 
-func (s *Server) writeNote(kind, text, session, source string, c Caller, explicit string) (addr, project, branch string, err error) {
-	addr, proj, br, _, err := s.writeNoteGit(kind, text, session, source, c, explicit, "")
-	return addr, proj, br, err
-}
-
 // TermResult 是一条命令的两种投影。
 //
 // Text 给智能体读：自然语言、带摘要、排版友好。
@@ -4350,14 +4345,6 @@ func (s *Server) execStatement(line string, v Viewer, c Caller) (TermResult, err
 	}
 }
 
-func textResult(s string) map[string]any {
-	return map[string]any{
-		"content": []map[string]any{
-			{"type": "text", "text": s},
-		},
-	}
-}
-
 // Report 打印扫描结果，用于验证目录结构与声明是否符合预期。
 //
 // 这一屏输出比读文档快：它直接告诉你哪些块会被注入、哪些进索引、哪些被跳过。
@@ -4637,11 +4624,6 @@ type grepOpts struct {
 	// 为什么要有这个而不仅是 --scope：--scope 是「一棵树」，而调用方
 	// 手里常常已经有 recall 返回的那几篇。就那几篇，不需要再猜树。
 	addrs []string
-}
-
-// execGrep 保留原签名（既有调用点与测试不受影响）。
-func (s *Server) execGrep(pattern string, scopes []string, c Caller, ignoreCase, countOnly bool) (string, bool, error) {
-	return s.execGrepWith(pattern, scopes, c, grepOpts{ignoreCase: ignoreCase, countOnly: countOnly})
 }
 
 // grepNarrow 把 grep 的 pattern 变成一组「取并集即可」的候选词。
@@ -5134,11 +5116,6 @@ type turn struct {
 // scope 为 nil 表示不过滤。这是 recall 命中之后「往前/往后滑」和
 // 「拎出一个 session」共用的那一层：它们要的都是「同一批轮次，换个筛法」。
 func (s *Server) turnsUnder(c Caller, keep func(memory.Block) bool) []*turn {
-	type entry struct {
-		b     memory.Block
-		t     int64
-		dated bool
-	}
 	var all []memory.Block
 	for _, tr := range s.treeList() {
 		if !s.allowed(c, tr.Project, tr.Branch, configBitRead) {
