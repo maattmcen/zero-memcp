@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/open-mcp-ai/zero-memcp/internal/auth"
+	"github.com/open-mcp-ai/zero-memcp/internal/memory"
 )
 
 // grep 只接受具体文件（--in），不接受树。
@@ -319,9 +320,13 @@ func TestGrepInAcceptsRecallAddressForm(t *testing.T) {
 	//
 	// 要这样钉住的原因：粘贴路径时 @ 和 : 最容易被改掉，
 	// 而「认不出」的报错读起来像调用方写错了地址，实际只是分隔符不同。
+	_, _, rel, ok := memory.SplitID(addr)
+	if !ok {
+		t.Fatalf("recall 的地址 %q 不是块 ID 形态", addr)
+	}
 	for _, other := range []string{
-		"blackegg/me@fact:" + strings.TrimPrefix(addr, "blackegg/me/"),
-		"blackegg/me/fact/" + strings.TrimPrefix(addr, "blackegg/me/"),
+		"blackegg/me@fact:" + rel,
+		"blackegg/me/fact/" + rel,
 	} {
 		if _, err := callMCP(t, srv, tok, "grep ZMFORM-31 --in "+other); err != nil {
 			t.Fatalf("写法 %q 应当能认: %v", other, err)

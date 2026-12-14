@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/open-mcp-ai/zero-memcp/internal/auth"
+	"github.com/open-mcp-ai/zero-memcp/internal/memory"
 )
 
 func testMount() *Mount {
@@ -147,5 +148,35 @@ func TestMountRoundTrip(t *testing.T) {
 		if err != nil || proj != c.project || path != c.path {
 			t.Errorf("往返不一致: %q/%q → %q → (%q,%q,%v)", c.project, c.path, virt, proj, path, err)
 		}
+	}
+}
+
+// 空挂载表（root 的全命名空间）下，非默认分支的虚拟地址必须带 @branch:。
+//
+// 实测（2026-12-14，狗粮）：夹具把记忆写进 @main、仓库 HEAD 是 dev，
+// 召回说「命中 4/4」而空上下文 agent 全部回「不知道」——因为 recall
+// 吐出的地址是 "proj/sessions/…"，read 不带分支就走 branchFor()，
+// 读到的是 HEAD 那条分支。地址写出来就必须能读回去。
+func TestMountToVirtualKeepsNonDefaultBranch(t *testing.T) {
+	var m *Mount // 空表 = 全命名空间
+
+	if got := m.ToVirtual("proj", "zero", "a/b.md"); got != "proj/a/b.md" {
+		t.Errorf("默认分支不该带前缀，得到 %q", got)
+	}
+	if got := m.ToVirtual("proj", "", "a/b.md"); got != "proj/a/b.md" {
+		t.Errorf("空 branch 按默认分支处理，得到 %q", got)
+	}
+	if got := m.ToVirtual("proj", "main", "a/b.md"); got != "proj@main:a/b.md" {
+		t.Errorf("非默认分支必须带 @branch:，得到 %q", got)
+	}
+	if got := m.ToVirtual("proj", "main", ""); got != "proj@main" {
+		t.Errorf("分支级地址，得到 %q", got)
+	}
+
+	// 写出来的地址必须能被同一张表读回去——这才是这条测试的目的。
+	// （root 全命名空间由 resolveAddr 的显式 @ 通道解析，这里只验形状。）
+	if p, br, pth, ok := memory.SplitID(m.ToVirtual("proj", "main", "a/b.md")); !ok ||
+		p != "proj" || br != "main" || pth != "a/b.md" {
+		t.Errorf("带分支的虚拟地址解析不回来：%q", m.ToVirtual("proj", "main", "a/b.md"))
 	}
 }

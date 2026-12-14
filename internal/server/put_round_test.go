@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/open-mcp-ai/zero-memcp/internal/memory"
 )
 
 // TestPutAsSharesOneRoundDir 钉住「一轮 = 1 问 + 1 答 + N 片思维链」的写入形状。
@@ -41,10 +43,17 @@ func TestPutAsSharesOneRoundDir(t *testing.T) {
 	t1 := put("t/001.md", "第二片推理")
 
 	// 轮次目录 = 地址去掉 --as 给出的那段后缀（t/000.md 是两段，q.md 是一段）。
+	//
+	// 地址现在形如 daily@main:sessions/…——非默认分支必须写进地址，
+	// 否则 read 会按仓库 HEAD 去解析，写进 @main 的东西读不回来
+	// （见 Mount.ToVirtual）。所以这里先剥掉 ref，再按目录取键。
 	roundDir := func(addr, as string) string {
 		suffix := "/" + as
 		if !strings.HasSuffix(addr, suffix) {
 			t.Fatalf("地址 %q 应以 %q 结尾（--as 没生效？）", addr, suffix)
+		}
+		if _, _, path, ok := memory.SplitID(addr); ok {
+			addr = path
 		}
 		return strings.TrimSuffix(addr, suffix)
 	}
@@ -72,7 +81,7 @@ func TestPutAsSharesOneRoundDir(t *testing.T) {
 		{aAddr, "答：先读配置再改"},
 		{t0, "第一片推理"},
 	} {
-		got, err := s.ExecLine(context.Background(), "read "+withBranch(f.addr)+" --raw")
+		got, err := s.ExecLine(context.Background(), "read "+f.addr+" --raw")
 		if err != nil {
 			t.Fatalf("read %s: %v", f.addr, err)
 		}
@@ -80,18 +89,6 @@ func TestPutAsSharesOneRoundDir(t *testing.T) {
 			t.Fatalf("落盘内容被包装了：\n  want %q\n  got  %q", f.want, got)
 		}
 	}
-}
-
-// withBranch 把 `proj/path` 变成 `proj@分支/path` 之外的可读地址。
-//
-// 测试里 put 用的是显式分支 `daily@main`，而 read 不带 @branch 会落到
-// 默认分支（zero）——那时读不到不是写入的问题，是地址没指对分支。
-func withBranch(addr string) string {
-	i := strings.Index(addr, "/")
-	if i < 0 {
-		return addr
-	}
-	return addr[:i] + "@main/" + addr[i+1:]
 }
 
 // TestPutAsRejectsBadPaths 钉住 --as 只能是轮次目录内的相对名。

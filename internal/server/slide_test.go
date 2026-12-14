@@ -33,7 +33,8 @@ func putTurn(t *testing.T, s *Server, c Caller, at, q, a string) string {
 	} {
 		addr = putAs(t, s, c, at, p.as, p.body)
 	}
-	return "daily@main:" + strings.TrimPrefix(strings.TrimSuffix(addr, "/t/001.md"), "daily/")
+	// put 返回的地址已带分支（daily@main:sessions/…），去掉片名即轮次目录。
+	return strings.TrimSuffix(addr, "/t/001.md")
 }
 
 // 命中一条记忆之后要能往前/往后滑。

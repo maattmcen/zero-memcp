@@ -37,7 +37,9 @@ func TestReadRoundDirReturnsWholeRound(t *testing.T) {
 	var roundAddr string
 	for _, p := range pieces {
 		addr := put(p.as, p.body)
-		roundAddr = "daily@main:" + strings.TrimPrefix(strings.TrimSuffix(addr, "/"+p.as), "daily/")
+		// put 现在返回自带分支的地址（daily@main:sessions/…），
+		// 直接去掉片名就是轮次目录，不用再手工补 @main。
+		roundAddr = strings.TrimSuffix(addr, "/"+p.as)
 	}
 
 	got, err := s.execTermVars("read "+roundAddr, nil, nil, Viewer{}, c)
@@ -80,7 +82,7 @@ func TestReadRoundPieceStaysSingle(t *testing.T) {
 			t.Fatalf("put %s: %v", p.as, err)
 		}
 		f := strings.Fields(strings.TrimPrefix(strings.TrimSpace(res.Text), "ok "))
-		dir = "daily@main:" + strings.TrimPrefix(strings.TrimSuffix(f[0], "/"+p.as), "daily/")
+		dir = strings.TrimSuffix(f[0], "/"+p.as)
 	}
 
 	got, err := s.execTermVars("read "+dir+"/t/000.md", nil, nil, Viewer{}, c)

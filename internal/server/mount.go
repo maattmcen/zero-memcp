@@ -7,6 +7,7 @@ import (
 
 	"github.com/open-mcp-ai/zero-memcp/internal/auth"
 	"github.com/open-mcp-ai/zero-memcp/internal/gitstore"
+	"github.com/open-mcp-ai/zero-memcp/internal/memory"
 )
 
 // Mount 是一张凭证的挂载表。
@@ -325,12 +326,32 @@ func (m *Mount) Projects() []string {
 //
 // 不在表里的返回空串——调用方应当据此把它当作不存在，
 // 而不是回落到真实地址（回落等于泄漏命名空间）。
+//
+// # 非默认分支必须带 @branch:
+//
+// 空挂载表（root 的全命名空间）曾经一律返回 "project/path"，于是
+// recall / srecall / ls 吐出来的命中地址在**非 HEAD 分支**上根本读不回来：
+// read 不带分支就走 branchFor()，那取的是仓库 HEAD（或默认分支），
+// 而这一条记忆在别的分支上。实测（2026-12-14，狗粮）：夹具把记忆写进
+// @main、仓库 HEAD 是 dev，召回说「命中 4/4」而空上下文 agent 全部
+// 回「不知道」——它按地址去读，读到的是另一个分支（或什么都读不到）。
+//
+// 带分支的地址本来就能被 resolveAddr 解析（`proj@br:path`），
+// 权限不过去的地方仍然是拒——这里只改**怎么写出来**，不改谁能看见。
 func (m *Mount) ToVirtual(project, branch, path string) string {
 	if m.Empty() {
-		if path == "" {
-			return project
+		// 默认分支（以及空 branch）保持不写，地址与以前一样短。
+		if branch == "" || branch == m.DefaultBranch() {
+			if path == "" {
+				return project
+			}
+			return project + "/" + path
 		}
-		return project + "/" + path
+		req := project + "@" + branch
+		if path == "" {
+			return req
+		}
+		return memory.MakeID(project, branch, path)
 	}
 	for _, e := range m.entries {
 		if e.project != project {
