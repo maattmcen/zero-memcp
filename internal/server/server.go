@@ -3121,12 +3121,12 @@ func (s *Server) execStatement(line string, v Viewer, c Caller) (TermResult, err
 			snips    []string
 			provs    = map[string]string{} // 地址 -> 出处一行（正文之外的独立字段）
 		)
-		kept, snips, groups, turnGrps = foldHits(hits, tn.RecallTop, roleFilter != nil, func(h index.Hit) string {
-			body, prov := s.snippetWithProvenance(h.Addr, query, 240)
+		kept, snips, groups, turnGrps = foldHits(hits, tn.RecallTop, roleFilter != nil, func(h index.Hit) (string, string) {
+			body, prov, key := s.snippetWithProvenance(h.Addr, query, 240)
 			if prov != "" {
 				provs[h.Addr] = prov
 			}
-			return body
+			return body, key
 		})
 		hits = kept
 		// 分级预览：分数远低于首条的不再占屏。
@@ -4401,16 +4401,20 @@ func sentenceEnd(r rune) bool {
 }
 
 func (s *Server) snippet(addr, query string, limit int) string {
-	body, _ := s.snippetWithProvenance(addr, query, limit)
+	body, _, _ := s.snippetWithProvenance(addr, query, limit)
 	return body
 }
 
-// snippetWithProvenance 一次读取同时给出「正文摘要」与「出处一行」。
+// snippetWithProvenance 一次读取同时给出「正文摘要」「出处一行」「内容指纹」。
 //
-// 为什么拆成两个返回值而不是拼成一个字符串：recall 用摘要当**同内容指纹**
+// 为什么拆成三个返回值而不是拼成一个字符串：recall 拿指纹判**同内容副本**
 // （foldKey），而同一段内容被不同会话写过多份时，出处字段各不相同。
 // 拼在一起会让三份副本的指纹互不相同，折叠当场失效——席位又被副本吃满。
 // 所以正文归正文、出处归出处，只有展示层把它们摆在一起。
+//
+// 指纹必须按**整篇正文**算，不能按返回的那 240 字摘要算：
+// 摘要相同的两份正文未必相同（模板开头、复制粘贴的上半段），
+// 按摘要折会把不同的记忆当成副本折掉（实测 2026-12-14）。
 //
 // 为什么一次读而不是分别读：block 要经 treeList 遍历 + blob 解压，
 // 两次读就是两次查找（解压有 bodyCache 托底，但树查找没有）。
@@ -4474,7 +4478,7 @@ func (s *Server) filterByLiteral(hits []index.Hit, literal string) ([]index.Hit,
 	return keep, nil
 }
 
-func (s *Server) snippetWithProvenance(addr, query string, limit int) (string, string) {
+func (s *Server) snippetWithProvenance(addr, query string, limit int) (string, string, string) {
 	var block *memory.Block
 	// 索引地址是 project@branch/path；Tree.Find 接受的是仓库内路径。
 	// 以前把整个 ID 直接交给 Find，分支前缀永远匹配不上，
@@ -4499,11 +4503,11 @@ func (s *Server) snippetWithProvenance(addr, query string, limit int) (string, s
 		}
 	}
 	if block == nil {
-		return "", ""
+		return "", "", ""
 	}
 	data, err := s.readBlock(*block)
 	if err != nil {
-		return "", ""
+		return "", "", ""
 	}
 	text := string(data)
 
@@ -4532,9 +4536,11 @@ func (s *Server) snippetWithProvenance(addr, query string, limit int) (string, s
 	prov := provenanceShort(fm)
 
 	text = strings.TrimSpace(body)
+	// 指纹按全文算，在剥 frontmatter 之后、截窗口之前。
+	key := foldKey(text)
 	if text == "" {
 		// 正文空但元数据在（如只有 frontmatter 的文件）：出处仍有价值，交回去。
-		return "", prov
+		return "", prov, ""
 	}
 
 	// 命中词附近优先：找查询里任意一个词第一次出现的位置，往前退一点。
@@ -4597,9 +4603,9 @@ func (s *Server) snippetWithProvenance(addr, query string, limit int) (string, s
 	r := runes[start:]
 	if len(r) > limit {
 		r = r[:limit]
-		return string(r) + "...", prov
+		return string(r) + "...", prov, key
 	}
-	return string(r), prov
+	return string(r), prov, key
 }
 
 func (s *Server) weightCount(addr string) int {

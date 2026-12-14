@@ -1,6 +1,8 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
 
 	"github.com/open-mcp-ai/zero-memcp/internal/index"
@@ -49,16 +51,28 @@ const recallPreviewRatio = 0.8
 // 3 与 recallTop 对齐：默认席位就三条，融合后全给正文不算负担。
 const recallPreviewSeats = 3
 
-// foldKey 把摘要归一成「内容指纹」，用于判同内容副本。
+// foldKey 把**整篇正文**归一成「内容指纹」，用于判同内容副本。
 //
-// 为什么用摘要而不是全文：摘要已经读出来了，全文要再解包一次 blob。
-// 而摘要只有 240 字——两份不同的正文前 240 字逐字相同的概率，
-// 在真实语料里只对应一个原因：它们本来就是同一段内容被写了多份
-// （实测 11-19/11-22/11-23 三篇 thought 逐字节相同）。
+// 这里曾经拿 240 字的摘要当键，理由是「全文要再解包一次 blob」——
+// 而那个理由不成立：摘要本来就是解包全文后截的，全文一直在手上。
+// 拿截断的文本当身份，两个方向都错：
 //
-// 去空白是必须的：同一段话被不同会话写入时，换行与缩进会差几个字符。
-func foldKey(snippet string) string {
-	return strings.Join(strings.Fields(snippet), "")
+//	误折  两份不同的正文前 240 字相同（模板开头、复制粘贴的上半段）
+//	      → 第二条被标成「same content」折进第一条，而它不是同一份内容
+//	漏折  同一份内容被不同会话写入时缩进差几个字符（全文不等、摘要相等）
+//
+// 实测（2026-12-14，狗粮）：同一问法的两轮答案，前 280 字节是同一段
+// 重复文字、结尾一个字不同，就被折成了一条——输出在说假话。
+//
+// 去空白仍然保留：同一段话被不同会话写入时，换行与缩进会差几个字符。
+// 归一之后取 sha256：键不再随窗口长度变化，也不再吃字符串比较的成本。
+func foldKey(body string) string {
+	norm := strings.Join(strings.Fields(body), "")
+	if norm == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(norm))
+	return hex.EncodeToString(sum[:])
 }
 
 // foldHits 折叠同内容副本，截到 top 席，返回每席的副本与摘要。
@@ -94,7 +108,10 @@ func foldKey(snippet string) string {
 // 留下的代表块：分数最高的那一片（它就是这次查询命中的东西），
 // 但它的 ↳ 同轮 指针会告诉调用方整轮在哪。不换成 q.md——
 // 换了就等于假装命中过问题，而实际命中是那片推理。
-func foldHits(hits []index.Hit, top int, roleFilterOn bool, snippet func(index.Hit) string) (kept []index.Hit, snips []string, groups [][]index.Hit, turnGroups [][]index.Hit) {
+//
+// body 回调返回 (摘要, 内容指纹)：指纹由调用方从**整篇正文**算，
+// 摘要只是给人看的那 240 字。两者分开是必须的——用摘要当指纹会误折。
+func foldHits(hits []index.Hit, top int, roleFilterOn bool, body func(index.Hit) (string, string)) (kept []index.Hit, snips []string, groups [][]index.Hit, turnGroups [][]index.Hit) {
 	type seat struct {
 		hit  index.Hit
 		snip string
@@ -136,8 +153,7 @@ func foldHits(hits []index.Hit, top int, roleFilterOn bool, snippet func(index.H
 				continue
 			}
 		}
-		snip := snippet(h)
-		key := foldKey(snip)
+		snip, key := body(h)
 		// 空摘要（块读不出来）不参与折叠：它没有内容指纹，
 		// 拿空串当键会把所有读失败的条目折成一条。
 		if key != "" {

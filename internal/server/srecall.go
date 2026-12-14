@@ -271,6 +271,7 @@ func (s *Server) execSRecall(rest string, c Caller) (TermResult, error) {
 		score     float64 // RRF 融合分
 		source    string  // "semantic" | "lexical" | "both"
 		snippet   string
+		foldKey   string   // 整篇正文的内容指纹（见 foldKey）——去重判据
 		prov      string   // 出处一行（谁写的、哪天的）——独立字段，不参与去重
 		companion string   // 伴随切片地址（如 thought 带出同轮 record）
 		dups      []string // 同内容被折进来的地址
@@ -341,7 +342,7 @@ func (s *Server) execSRecall(rest string, c Caller) (TermResult, error) {
 		if virt == "" {
 			continue
 		}
-		snippet, prov := s.snippetWithProvenance(r.addr, query, 240)
+		snippet, prov, foldKey := s.snippetWithProvenance(r.addr, query, 240)
 		// 词法命中也要带同轮问答。
 		//
 		// 早先只在语义命中的分支里算——理由是「读树要钱」。
@@ -358,6 +359,7 @@ func (s *Server) execSRecall(rest string, c Caller) (TermResult, error) {
 			score:     r.rrf,
 			source:    r.src,
 			snippet:   snippet,
+			foldKey:   foldKey,
 			prov:      prov,
 			companion: comp,
 		})
@@ -371,8 +373,9 @@ func (s *Server) execSRecall(rest string, c Caller) (TermResult, error) {
 	//    （它是分更高的一方），A 的 ↳ 指针变成对上方条目的引用，
 	//    不重复正文。否则会把高分结论扔掉、只留下低分的推理链。
 	//
-	// 2) 摘要指纹去重：分卷切片（part 1/2）或多分支镜像经常有
-	//    完全相同的开头 240 字节。正文摘要一模一样的只保留最高分一条。
+	// 2) 内容指纹去重：分卷切片（part 1/2）或多分支镜像经常是同一份
+	//    正文。指纹按**整篇正文**算，不是开头 240 字节——按摘要折会把
+	//    「模板开头相同、正文不同」的两条当成副本（实测 2026-12-14）。
 	var deduped []finalHit
 	consumed := map[string]bool{}    // 被已保留条目的 companion 引用过的地址
 	seenSnippets := map[string]int{} // 摘要指纹 -> deduped 里的下标
@@ -381,16 +384,15 @@ func (s *Server) execSRecall(rest string, c Caller) (TermResult, error) {
 		if consumed[h.virt] || consumed[h.addr] {
 			continue
 		}
-		normSnip := strings.TrimSpace(h.snippet)
-		if normSnip != "" {
-			if at, dup := seenSnippets[normSnip]; dup {
+		if h.foldKey != "" {
+			if at, dup := seenSnippets[h.foldKey]; dup {
 				// 不静默消失：与 recall 的折叠同一口径——折掉的是哪几
 				// 条、折到谁名下，都留在输出里（地址仍然可以 read）。
 				deduped[at].dups = append(deduped[at].dups, h.virt)
 				folded++
 				continue
 			}
-			seenSnippets[normSnip] = len(deduped)
+			seenSnippets[h.foldKey] = len(deduped)
 		}
 		if h.companion != "" {
 			consumed[h.companion] = true

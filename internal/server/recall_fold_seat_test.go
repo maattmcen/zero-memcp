@@ -29,11 +29,11 @@ func TestFoldHitsSeatIndexSurvivesContentFold(t *testing.T) {
 		{Addr: turnB + "/t/001.md", Score: 98},  // 同轮第二条 → 旧代码在此 panic
 		{Addr: turnC + "/t/000.md", Score: 97},  // 新席位，内容不同
 	}
-	snip := func(h index.Hit) string {
+	snip := func(h index.Hit) (string, string) {
 		if h.Addr == turnC+"/t/000.md" {
-			return "第三轮的正文"
+			return "第三轮的正文", "key-c"
 		}
-		return "同一段正文"
+		return "同一段正文", "key-same"
 	}
 	// 不能 panic 是这条测试的主要目的。
 	kept, _, groups, turnGrps := foldHits(hits, 3, false, snip)
