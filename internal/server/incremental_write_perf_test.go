@@ -129,7 +129,9 @@ func TestRefreshPathKeepsIndexConsistent(t *testing.T) {
 	if _, err := callMCP(t, srv, tok, "delete blackegg/me@fact:toolbox.md"); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
-	out, err = callMCP(t, srv, tok, inTree(srv, "grep marker-write-beta --scope blackegg/me@fact"))
+	// 删完这棵树就空了，grep 无从「在具体文件里找」（空的 --in 是错误，不是
+	// no matches）。所以用 recall 判：它按树查，空树就是「没有」。
+	out, err = callMCP(t, srv, tok, "recall marker-write-beta --scope blackegg/me@fact")
 	if err != nil {
 		t.Fatal(err)
 	}

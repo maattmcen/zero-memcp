@@ -111,6 +111,23 @@ func TestSemanticReuseAcrossRenamedPath(t *testing.T) {
 		t.Fatalf("等待 %d 条向量超时", want)
 	}
 
+	// waitAddr 等的是**状态**，不是时间：等到这个地址真的有向量。
+	//
+	// 不能只等数量：缓存里那 3 条是**旧地址**，一加载 Len()>=3 就成立，
+	// 而改名复用是后台异步补的。按数量等会在增量跑完之前就返回，
+	// 于是 CI 上「睡 200ms 再断言」必然时快时慢——那是测试在赌机器速度。
+	waitAddr := func(s *Server, id string) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			if snap := s.semantic.getActive(); snap != nil && snap.idx != nil && snap.idx.Has(id) {
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatalf("等待向量地址 %s 出现超时", id)
+	}
+
 	// ── 1. 首轮：3 篇全量嵌入（+1 次探针）──
 	s1 := start()
 	waitVecs(s1, 3)
@@ -134,21 +151,20 @@ func TestSemanticReuseAcrossRenamedPath(t *testing.T) {
 	}
 
 	// ── 3. 重启：不该有任何嵌入调用（探针除外）──
+	newID := "daily@main.record:" + newPath
 	embedCalls.Store(0)
 	s2 := start()
-	waitVecs(s2, 3)
-	time.Sleep(200 * time.Millisecond) // 给可能的重算留出暴露窗口
+	waitAddr(s2, newID)
 
+	// 顺序反过来才有意义：先等新地址到位，再看嵌入次数。
+	// 若实现退回「按地址判定复用」，新地址只能靠重新嵌入得到，
+	// 于是这里读到 4 而不是 1——断言仍然抓得住，不会因为变慢而漏。
 	if calls := embedCalls.Load(); calls != 1 {
 		t.Fatalf("改名后应 0 次重算（仅 1 次探针），实际 %d —— 说明仍在按地址判定复用", calls)
 	}
 	snap := s2.semantic.getActive()
 	if snap == nil || snap.idx.Len() != 3 {
 		t.Fatalf("改名后向量数应仍为 3")
-	}
-	newID := "daily@main.record:" + newPath
-	if !snap.idx.Has(newID) {
-		t.Fatalf("改名后的新地址没有向量：%s", newID)
 	}
 	s2.Close()
 }
