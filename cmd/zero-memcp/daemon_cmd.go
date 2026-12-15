@@ -187,6 +187,13 @@ func spawnDaemon(configPath, explicitData, dataDir string) error {
 	if explicitData != "" {
 		childArgs = append(childArgs, "-data", explicitData)
 	}
+	if configPath == "" && explicitData == "" {
+		// serve 至少要 -data 或 -config 之一，两个都不给就当场退出
+		// （"specify at least one of -data or -config"）。不兜底的话
+		// 后台子进程活不到一秒，而父进程只能看到「4 秒内未通过健康检查」
+		// ——`daemon stdio` 那条自动拉起路径就是这样永远起不来的。
+		childArgs = append(childArgs, "-data", dataDir)
+	}
 
 	logPath := filepath.Join(dataDir, "daemon.log")
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
