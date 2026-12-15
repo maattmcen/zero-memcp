@@ -20,7 +20,7 @@ type listenProbe struct {
 	reader *bufio.Reader
 }
 
-func openListen(t *testing.T, srv *Server, addr, session string, uris ...string) *listenProbe {
+func openListen(t *testing.T, srv *Server, addr string, uris ...string) *listenProbe {
 	t.Helper()
 	body, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0", "id": 1, "method": "subscriptions/listen",
@@ -33,9 +33,6 @@ func openListen(t *testing.T, srv *Server, addr, session string, uris ...string)
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if session != "" {
-		req.Header.Set("X-Memcp-Session", session)
-	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -151,7 +148,7 @@ mode  = "rwx------"
 func TestListenHandshakeAndEvent(t *testing.T) {
 	srv, addr, _ := startListenServer(t)
 
-	probe := openListen(t, srv, addr, "sess-A", "memcp://daily/zero")
+	probe := openListen(t, srv, addr, "memcp://daily/zero")
 	defer probe.resp.Body.Close()
 
 	// 1. ack 必须是第一帧
@@ -177,19 +174,17 @@ func TestListenHandshakeAndEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 用服务自身的提交路径产生事件（带 origin）
-	c := srv.rootCaller()
-	c.Session = "sess-A"
 	head, _ := repo.Resolve("zero")
 	srv.publishTreeChange("daily", "zero", "", prev, head, EventOrigin{
-		Identity: c.Identity, Session: c.Session, Endpoint: srv.cfg.Endpoint,
+		Identity: "sentinel-writer", Endpoint: srv.cfg.Endpoint,
 	})
 
-	// 3. 收到带本次会话标识的 resources/updated
+	// 3. 收到带这次写入方身份的 resources/updated
 	//
 	// 广播点从 commit 挪到写入之后，同一场景里会先到一条「写入」事件
-	// （origin.session 为空）。所以这里不能"读一帧就断言"，要读到
-	// 那条带 sess-A 的为止。
-	// 逐帧读，直到读到带 sess-A 的那条。
+	// （origin.identity 是写入者）。所以这里不能"读一帧就断言"，要读到
+	// 那条带 sentinel-writer 的为止。
+	// 逐帧读，直到读到带 sentinel-writer 的那条。
 	// 不能用「起 goroutine + 超时」的读法：超时后那个 goroutine 还挂在
 	// 同一个 Reader 上，会把后面到达的帧吞掉，表现为永远等不到。
 	var ev map[string]any
@@ -206,12 +201,12 @@ func TestListenHandshakeAndEvent(t *testing.T) {
 		if meta == nil {
 			continue
 		}
-		if o, _ := meta["memcp/origin"].(map[string]any); o != nil && o["session"] == "sess-A" {
+		if o, _ := meta["memcp/origin"].(map[string]any); o != nil && o["identity"] == "sentinel-writer" {
 			ev = f
 		}
 	}
 	if ev == nil {
-		t.Fatalf("没等到 origin.session=sess-A 的事件")
+		t.Fatalf("没等到 origin.identity=sentinel-writer 的事件")
 	}
 	params, _ := ev["params"].(map[string]any)
 	if params["uri"] != "memcp://daily/zero" {

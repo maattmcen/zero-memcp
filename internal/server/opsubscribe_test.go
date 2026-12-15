@@ -65,7 +65,7 @@ func TestIsSelfOrigin(t *testing.T) {
 	}
 
 	// 对端自己写的内容：本机应当被叫醒。
-	peerOwnWrite := EventOrigin{Identity: "zero", Session: "s1", Endpoint: "hostB"}
+	peerOwnWrite := EventOrigin{Identity: "zero", Endpoint: "hostB"}
 	if isSelfOrigin(peerOwnWrite, self) {
 		t.Fatal("对端自己写的必须叫醒本机，不能跳过")
 	}

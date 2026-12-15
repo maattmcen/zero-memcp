@@ -27,12 +27,12 @@ func TestDedupIgnoresSession(t *testing.T) {
 
 	// @sess-A / @sess-B 是 put 的头部会话标记
 	const body = "标记 ZMNOSESS 全局无锁：状态靠 channel 与 atomic"
-	if _, err := callMCPWithVars(t, srv, tok, "put blackegg/daily --session sess-A $TEXT",
+	if _, err := callMCPWithVars(t, srv, tok, "put blackegg/daily  $TEXT",
 		map[string]string{"TEXT": body}); err != nil {
 		t.Fatalf("第一次写入失败: %v", err)
 	}
 	// 换一个完全不同的会话 id，正文一字不差
-	if _, err := callMCPWithVars(t, srv, tok, "put blackegg/daily --session sess-B $TEXT",
+	if _, err := callMCPWithVars(t, srv, tok, "put blackegg/daily  $TEXT",
 		map[string]string{"TEXT": body}); err != nil {
 		t.Fatalf("第二次写入失败: %v", err)
 	}
@@ -51,11 +51,11 @@ func TestDedupDifferentiatesDifferentText(t *testing.T) {
 	srv, dataDir := setupMountServer(t)
 	tok := mintRestricted(t, dataDir, auth.Claims{Sub: "zero", Name: "boss", Cap: "rwx"})
 
-	if _, err := callMCPWithVars(t, srv, tok, "put blackegg/daily --session sess-A $TEXT",
+	if _, err := callMCPWithVars(t, srv, tok, "put blackegg/daily  $TEXT",
 		map[string]string{"TEXT": "标记 ZMDIFF 甲"}); err != nil {
 		t.Fatalf("写入甲失败: %v", err)
 	}
-	if _, err := callMCPWithVars(t, srv, tok, "put blackegg/daily --session sess-A $TEXT",
+	if _, err := callMCPWithVars(t, srv, tok, "put blackegg/daily  $TEXT",
 		map[string]string{"TEXT": "标记 ZMDIFF 乙"}); err != nil {
 		t.Fatalf("写入乙失败: %v", err)
 	}
@@ -69,18 +69,16 @@ func TestDedupDifferentiatesDifferentText(t *testing.T) {
 	}
 }
 
-// TestStoredSliceCarriesSessionForProvenance 钉住新契约：
-// session 写进 frontmatter 当溯源，但**不参与判重**。
+// TestStoredSliceIsBareAndLandWhereItSays 钉住：正文裸存、地址能读回。
 //
-// 2026-11-23 为了压掉压缩分叉产生的 91.9% 重复，把 session 同时
-// 赶出了判重键和 frontmatter。前一半必须留（可重键只能看内容），
-// 后一半是附带损失：同一分支上再也没法回答「这几条来自哪个会话」。
-// 现在拆开：落盘带 session，判重仍只看内容。
-func TestStoredSliceCarriesSessionForProvenance(t *testing.T) {
+// 正文裸存不是风格：带元数据就会让同一段内容因写入时刻不同算出不同
+// blob，git 的内容寻址当场失效（2026-12-06 实测 66.6 MB 重复存储）。
+// 而地址必须读得回来——「写了但读不到」比写失败更贵。
+func TestStoredSliceIsBareAndLandWhereItSays(t *testing.T) {
 	srv, dataDir := setupMountServer(t)
 	tok := mintRestricted(t, dataDir, auth.Claims{Sub: "zero", Name: "boss", Cap: "rwx"})
 
-	out, err := callMCPWithVars(t, srv, tok, "put blackegg/daily --session sess-X $TEXT",
+	out, err := callMCPWithVars(t, srv, tok, "put blackegg/daily  $TEXT",
 		map[string]string{"TEXT": "标记 ZMFRONT 纯对话"})
 	if err != nil {
 		t.Fatalf("写入失败: %v", err)
@@ -90,29 +88,18 @@ func TestStoredSliceCarriesSessionForProvenance(t *testing.T) {
 	if addr == "" {
 		t.Fatalf("没从 put 返回里解析出地址: %s", out)
 	}
-	// 会话 id 在**路径**里：`sessions/<id>/…`。它不进正文（正文必须裸存，
-	// 否则同一段内容因写入时刻不同算出不同 blob，内容寻址当场失效），
-	// 也不进旁挂文件（一篇一份、字段大半为空）。
-	if !strings.Contains(addr, "sessions/sess-X/") {
-		t.Fatalf("地址里应带会话段，实际 %q", addr)
-	}
 	body, err := callMCP(t, srv, tok, "read "+addr+" --raw")
 	if err != nil {
 		t.Fatalf("读取失败: %v", err)
+	}
+	if strings.Contains(body, "not found on") {
+		t.Fatalf("写进去的地址必须读得回来: %s", body)
 	}
 	if strings.Contains(body, "session:") || strings.HasPrefix(body, "---") {
 		t.Fatalf("落盘正文必须是裸的，实际带元数据: %s", body)
 	}
 	if !strings.Contains(body, "ZMFRONT") {
 		t.Fatalf("读取到的内容不含正文，说明地址解析或写入有问题: %s", body)
-	}
-	// 而且会话能被检索到：log --session 走的就是这条路径。
-	lout, err := callMCP(t, srv, tok, "log --session sess-X")
-	if err != nil {
-		t.Fatalf("log --session 失败: %v", err)
-	}
-	if !strings.Contains(lout, "ZMFRONT") && !strings.Contains(lout, "sess-X") {
-		t.Fatalf("log --session 该能列出这条会话的轮次，实际: %s", lout)
 	}
 }
 

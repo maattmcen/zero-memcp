@@ -289,8 +289,10 @@ func isRoundName(s string) bool {
 	return s[6] == '.' && s[13] == '-'
 }
 
-// sanitizeSession 必须与 internal/server 的同名函数逐字节一致，
-// 否则迁移后的路径和运行时写的路径对不上。
+// sanitizeSession 是这个工具自己的一份。
+//
+// 服务端已经不认会话了（会话是调用方的簿记，不再进路径），所以这里没有
+// 可以「保持一致」的对象——它只负责把历史数据里那个会话 id 洗成合法路径段。
 func sanitizeSession(session string) string {
 	session = strings.TrimSpace(session)
 	if session == "" {

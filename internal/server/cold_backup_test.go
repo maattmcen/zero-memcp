@@ -134,6 +134,24 @@ func TestIndexDisabledSkipsRefreshPath(t *testing.T) {
 		t.Fatalf("索引已关闭，不该有任何文档进索引，实际 %d 篇——"+
 			"refreshPath 漏了守卫，会让冷备份节点悄悄建回全量索引", got)
 	}
+	// 但**树必须更新**：树来自 git，与倒排表无关。ls / log / WebUI
+	// 目录树全读它。早先这里断言树不变，锁定的是一个 bug——
+	// 关掉索引的实例写完之后在 WebUI 里看不见自己刚写的东西。
+	found := false
+	for _, tr := range srv.treeList() {
+		if tr.Project != "blackegg/me" || tr.Branch != "zero" {
+			continue
+		}
+		for _, b := range tr.Blocks {
+			if b.Path == "cold.md" {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("索引关闭不影响建树：内存树里必须有 cold.md——" +
+			"否则 ls / log / WebUI 目录树看不见刚写的东西，而 read 读得到")
+	}
 }
 
 // 分支头移动是外部推进的常态路径，冷备份节点也不许在这里建索引。
@@ -274,13 +292,27 @@ mode  = "rwxr-xr-x"
 		t.Fatal(err)
 	}
 	if err := s2.refreshBranch("blackegg/me", "zero"); err != nil {
-		t.Fatalf("索引关闭时 refreshBranch 应静默跳过: %v", err)
+		t.Fatalf("索引关闭时 refreshBranch 不应报错: %v", err)
 	}
 	if got := s2.idxNow().Docs(); got != 0 {
 		t.Fatalf("refreshBranch 在冷备份节点误建了索引：实际 %d 篇", got)
 	}
-	if got := len(s2.treeList()); got != 0 {
-		t.Fatalf("refreshBranch 在冷备份节点误扫了内存树：实际 %d 棵", got)
+	// 但树必须被刷新：外部推进（另一台机器 push）在 ls / WebUI 里
+	// 必须看得到。早先这里断言树为空，锁定的是同一个 bug。
+	if got := len(s2.treeList()); got == 0 {
+		t.Fatalf("refreshBranch 必须重建内存树（索引关闭也一样）：实际 0 棵——" +
+			"外部推进会在 ls / WebUI 里永远看不见")
+	}
+	var paths []string
+	for _, tr := range s2.treeList() {
+		if tr.Project == "blackegg/me" && tr.Branch == "zero" {
+			for _, b := range tr.Blocks {
+				paths = append(paths, b.Path)
+			}
+		}
+	}
+	if !contains(strings.Join(paths, "\n"), "doc2.md") {
+		t.Fatalf("外部推进的 doc2.md 必须进内存树，实际路径：%v", paths)
 	}
 
 	// 3. 快照保存器绝不写盘
@@ -289,30 +321,20 @@ mode  = "rwxr-xr-x"
 	}
 }
 
-// 验证未启用索引的实例上，调用 recall / grep 必须明确报错，禁止静默返回空
-func TestColdBackupRefusesQueryVerbsLoudly(t *testing.T) {
+// 索引关闭的实例上：recall 必须明确报错（它真的需要倒排表），
+// 而 grep / ls / log 必须照常工作（它们走树与读盘）。
+//
+// 早先这里断言 grep 也报错——那是把「不建倒排表」错当成「没有树」。
+func TestIndexOffRefusesRecallButServesGrep(t *testing.T) {
 	srv, dataDir := setupMountServer(t)
 	// 关闭索引
 	srv.indexEnabled = false
 
 	tok := mintRestricted(t, dataDir, auth.Claims{Sub: "zero", Cap: "rwx"})
 
-	// grep 必须报错
+	// recall 必须报错：它没有倒排表就真的搜不了，
+	// 静默返回空会让调用方得出「库里没有」这个错误结论。
 	_, err := callMCPRaw(t, srv, tok, map[string]any{
-		"name": "mem",
-		"arguments": map[string]any{
-			"cmd": "grep something",
-		},
-	})
-	if err == nil {
-		t.Fatalf("未启用索引时 grep 必须报错出声，禁止静默返回空")
-	}
-	if !strings.Contains(err.Error(), "index is disabled") {
-		t.Fatalf("报错信息必须说明原因（index is disabled），实际: %v", err)
-	}
-
-	// recall 必须报错
-	_, err = callMCPRaw(t, srv, tok, map[string]any{
 		"name": "mem",
 		"arguments": map[string]any{
 			"cmd": "recall something",
@@ -323,6 +345,34 @@ func TestColdBackupRefusesQueryVerbsLoudly(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "index is disabled") {
 		t.Fatalf("报错信息必须说明原因，实际: %v", err)
+	}
+
+	// grep 必须照常工作：它扫内存树、读盘做正则，与倒排表无关。
+	out, err := callMCPRaw(t, srv, tok, map[string]any{
+		"name": "mem",
+		"arguments": map[string]any{
+			"cmd": "grep 形状 --in blackegg/me@zero:01-shape.md",
+		},
+	})
+	if err != nil {
+		t.Fatalf("索引关闭不影响 grep（它走树+读盘）：%v", err)
+	}
+	if !strings.Contains(out, "形状") {
+		t.Fatalf("grep 必须命中 01-shape.md 里的内容，实际输出：\n%s", out)
+	}
+
+	// ls 必须能列出树里的文件：这正是 WebUI 目录树读的东西。
+	out, err = callMCPRaw(t, srv, tok, map[string]any{
+		"name": "mem",
+		"arguments": map[string]any{
+			"cmd": "ls blackegg/me@zero",
+		},
+	})
+	if err != nil {
+		t.Fatalf("索引关闭不影响 ls：%v", err)
+	}
+	if !strings.Contains(out, "01-shape.md") {
+		t.Fatalf("ls 必须列出树里的文件，实际输出：\n%s", out)
 	}
 
 	// status 必须明确打印 index: disabled
@@ -337,5 +387,72 @@ func TestColdBackupRefusesQueryVerbsLoudly(t *testing.T) {
 	}
 	if !strings.Contains(txt, "index: disabled") {
 		t.Fatalf("status 必须显示 index: disabled，实际:\n%s", txt)
+	}
+}
+
+// 索引关闭时启动的实例，树必须已经建好。
+//
+// 踩过的坑（2026-12-15）：[index] enabled = false 的实例启动后
+// WebUI 目录树、ls、log 全部空白，而 read 照常能读。原因是 Reload
+// 在 !indexEnabled 时直接发布一棵空树。
+func TestIndexOffStillBuildsTrees(t *testing.T) {
+	dataDir := t.TempDir()
+	// 先播种子：一个有内容的仓库
+	r, err := gitstore.Init(filepath.Join(dataDir, "repos", "blackegg/me.git"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Write("zero", "note.md", []byte("索引关着也要看得见我"), gitstore.ModeContent); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Commit("zero", "init"); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := `
+[server]
+data = ` + tomlPath(dataDir) + `
+default_branch = "zero"
+
+[index]
+enabled = false
+
+[[user]]
+name = "zero"
+root = true
+
+[[project]]
+name  = "blackegg/me"
+owner = "zero"
+mode  = "rwxr-xr-x"
+`
+	if err := os.WriteFile(filepath.Join(dataDir, "zero-memcp.toml"), []byte(cfg), 0600); err != nil {
+		t.Fatal(err)
+	}
+	srv, err := New(Config{
+		DataDir:     dataDir,
+		ConfigFile:  filepath.Join(dataDir, "zero-memcp.toml"),
+		Listen:      "127.0.0.1:0",
+		EnforceAuth: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = srv.Close() })
+
+	// 树必须有内容：这是 ls / log / WebUI 目录树的唯一数据源。
+	var paths []string
+	for _, tr := range srv.treeList() {
+		for _, b := range tr.Blocks {
+			paths = append(paths, tr.Project+"@"+tr.Branch+":"+b.Path)
+		}
+	}
+	if !contains(strings.Join(paths, "\n"), "blackegg/me@zero:note.md") {
+		t.Fatalf("关掉索引的实例启动后树必须已经建好（WebUI 目录树靠它），实际：%v", paths)
+	}
+
+	// 倒排表必须仍然是空的：关的是索引，不是树。
+	if got := srv.idxNow().Docs(); got != 0 {
+		t.Fatalf("索引关闭时不该有任何文档进索引，实际 %d 篇", got)
 	}
 }

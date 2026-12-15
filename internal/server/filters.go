@@ -100,7 +100,7 @@ func (s *Server) latestDayWith(c Caller, scopeMatch func(string) bool) string {
 			if !s.roleAllowsPath(c, b.Project, b.Branch, b.Path, configBitRead) {
 				continue
 			}
-			if provSidecar(b.Path) || strings.HasSuffix(b.Path, ".meta") {
+			if isProvenance(b.Path) {
 				continue
 			}
 			if !scopeMatch(memory.MakeID(b.Project, b.Branch, b.Path)) {

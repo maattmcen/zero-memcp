@@ -112,9 +112,6 @@ func (s *Server) exportOpsFrom(project, branch string, after int64, baseTree str
 // 内容寻址保证的。认不出这一种，就会每轮重发整棵树。
 func (s *Server) exportOpsFromPeer(project, branch string, after int64, baseTree, haveTree, peerNode string) (opBatch, error) {
 	batch := opBatch{Project: project, Branch: branch, Node: s.instanceID(), From: after}
-	if s.opLogs == nil {
-		return batch, fmt.Errorf("oplog is not initialised")
-	}
 	// 无论走哪条分支，都把本端内容树报回去。
 	//
 	// 为什么必须无条件报：推送侧算差分要的是「对端手上是哪棵树」，
@@ -125,7 +122,7 @@ func (s *Server) exportOpsFromPeer(project, branch string, after int64, baseTree
 	// 而那一刻两边内容可能只差一条。
 	contentTree, contentErr := s.currentContentTree(project, branch)
 	batch.ContentTree = contentTree
-	l, err := s.opLogs.For(project, branch)
+	l, err := s.opLogFor(project, branch)
 	if err != nil {
 		return batch, err
 	}
@@ -1282,10 +1279,7 @@ func (s *Server) pushOpsToPeer(client *http.Client, baseURL, token, peerName, pr
 		}
 	}()
 	var zero opApplyResult
-	if s.opLogs == nil {
-		return zero, fmt.Errorf("oplog is not initialised")
-	}
-	l, err := s.opLogs.For(project, branch)
+	l, err := s.opLogFor(project, branch)
 	if err != nil {
 		return zero, err
 	}

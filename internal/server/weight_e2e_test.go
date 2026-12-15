@@ -62,6 +62,12 @@ func TestReadReinforcesRecall(t *testing.T) {
 	if base == "" {
 		t.Fatal("服务未启动")
 	}
+	// 端口通了不等于索引建好了：Start() 在 goroutine 里跑，监听先于
+	// 建索引（那正是这个顺序的意义）。不等就断言，测到的是竞态——
+	// 实测 30 次里会有 1 次 recall 回「no matches in the indexed portion
+	// yet - building 2/2 blocks (100%)」，而此时进度已经 100%、
+	// 只是快照还没发布。
+	waitIndexReady(t, srv)
 
 	// 读 notes/b.md 三次
 	for i := 0; i < 3; i++ {

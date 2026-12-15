@@ -75,11 +75,15 @@ type Config struct {
 
 	// IndexEnabled 显式启用倒排索引、正文缓存与语义向量。
 	//
-	// 零值（false）= 冷备份形态：不扫描、不建倒排表、不预热正文缓存，
+	// 零值（false）= 不建倒排表：不建倒排索引、不建向量索引、
 	// recall/grep 直接报错，status 打 index: disabled。
 	//
+	// **树照建**。树是「库里有哪那些文件」（ls / log / WebUI 目录树 /
+	// identity 注入读它），来自 Git 的 List，与倒排表无关。关掉索引
+	// 不该让一个能 read 的库在 WebUI 里看起来是空的。
+	//
 	// 从配置文件构造时由 [index] enabled 决定；直接用 Config 构造的
-	// 调用方（库用户、测试）必须自己声明它为 true，否则拿到的是冷备份。
+	// 调用方（库用户、测试）必须自己声明它为 true，否则拿到的是无索引形态。
 	IndexEnabled bool
 
 	// Listen 监听地址，缺省 "127.0.0.1:1729"。
@@ -257,9 +261,13 @@ type Server struct {
 	indexBuildDone chan struct{}
 	// indexEnabled 控制本实例是否构建倒排索引、正文缓存和向量索引。
 	//
-	// 由配置文件的 [index] enabled 控制；默认 false（冷备份节点安全默认）。
-	// 没启用时：不扫描、不建倒排表、不预热正文缓存、不开语义；
-	// 被 recall/grep 命中时明确报错出声，禁止静默返回空。
+	// 由配置文件的 [index] enabled 控制。
+	// 没启用时：不建倒排表、不建向量索引；被 recall/grep 命中时
+	// 明确报错出声，禁止静默返回空。
+	//
+	// **不控制树**。早先 Reload 在它为 false 时直接发布空树，
+	// 结果是关掉索引的实例在 WebUI 里一片空白——而 read 照样能读。
+	// 树走 reloadTreesOnly()，与索引无关。
 	indexEnabled bool
 	// branchToks 按 (project@branch) 分段串行化记忆库写者。
 	//
@@ -855,9 +863,21 @@ func (s *Server) startDataPlane() {
 			startupStage("initial index ready")
 		}
 	} else {
-		startupStage("index: disabled by configuration (cold backup mode; configure [index] enabled = true to enable)")
-		// 挂载一个空的不可变快照，保证并发读不会 panic
-		s.treesPtr.Store(&treeSet{trees: nil, idx: index.New()})
+		// 索引关闭：只建树，不建倒排表。
+		//
+		// 这里曾经只挂一棵空树。后果是 WebUI 目录树、ls、log、identity
+		// 全部空白，而 read 照常能读（它走 git）——两边对不上时，
+		// 人会得出「库是空的」这个错误结论。真正需要倒排表的只有
+		// recall / grep / search，那三个动词各自明确报错。
+		startupStage("index: disabled by configuration (no inverted index; trees are still built)")
+		if err := s.reloadTreesOnly(); err != nil {
+			// 与开启索引的路径一致：New 已经成功了，不能在这里返回错误。
+			// 但也不能静默——树建不起来时 ls/log/WebUI 会空，
+			// 而那和「库是空的」看起来一模一样。
+			s.logf("tree scan failed with index disabled: %v", err)
+			// 挂一个空快照，保证并发读 idxNow() 不会 panic
+			s.treesPtr.Store(&treeSet{trees: nil, idx: index.New()})
+		}
 	}
 
 	// 后台预热正文缓存。
@@ -910,7 +930,7 @@ func (s *Server) startDataPlane() {
 
 }
 
-// Reload 读出所有裸仓库的当前分支并重建倒排索引。
+// Reload 读出所有裸仓库的当前分支并重建树（开启索引时兼重建倒排索引）。
 //
 // 存储层完全是 Git 裸仓库：
 //   - 项目 = <data>/repos/<name>.git，配一个就有，想加几个加几个
@@ -920,8 +940,7 @@ func (s *Server) startDataPlane() {
 // 这里没有「身份」这个概念：分支名只是这份记忆的版本线。
 func (s *Server) Reload() error {
 	if !s.indexEnabled {
-		s.treesPtr.Store(&treeSet{trees: nil, idx: index.New()})
-		return nil
+		return s.reloadTreesOnly()
 	}
 	// 优雅热重载：先试着重新解析配置文件。
 	//
@@ -1102,7 +1121,7 @@ func (s *Server) Reload() error {
 		}
 		startupStage("reload: indexing %s@%s (%d blocks)", t.Project, t.Branch, len(t.Blocks))
 		for _, b := range t.Indexable() {
-			isSkill := b.Path == "SKILL.md" || strings.HasSuffix(b.Path, "/SKILL.md")
+			isSkill := isSkillPath(b.Path)
 			// 被排除的分支只看 SKILL.md（策略需要），绝不解压它的几万篇正文——
 			// 否则一次 Reload 还是把整棵大分支的 Git 对象解压一遍并塞进缓存。
 			if !indexThisBranch && !isSkill {
@@ -1288,6 +1307,44 @@ func (s *Server) Reload() error {
 	// 而 t0 之后写进来的内容已经发布过树、也被这行覆盖掉了。
 	s.reconcileAfterScan()
 	return nil
+}
+
+// reloadTreesOnly 在索引关闭时只建树，不建倒排表。
+//
+// 树回答的是「库里有哪些文件」——来自 Git 的 List，ls / log / WebUI
+// 目录树 / identity 注入全读它，与倒排表无关。早先 Reload 在
+// !indexEnabled 时直接发布一棵空树，于是关掉索引的实例在 WebUI 里
+// 什么都看不见；而 read 照样能读（它走 git）——两件事对不上时，
+// 人会得出「库是空的」这个错误结论。真正需要倒排表的只有
+// recall / grep / search，那三个动词已经各自明确报错。
+//
+// 为什么连内存树都建：树里只有元数据（路径、大小、时间、blob OID）
+// 与每块一份 Read 闭包，不装正文、不建倒排。51k 路径的实测代价是
+// 启动时多几十秒，而不是 backup-node 那种 1.5 GiB。
+func (s *Server) reloadTreesOnly() error {
+	startupStage("reload: index disabled, building trees only")
+	headsAtScanStart := s.treeHeadsSnapshot()
+	gensAtScanStart := s.branchGenSnapshot()
+	trees, err := s.loadGitTrees(s.defaultBranch)
+	if err != nil {
+		return err
+	}
+	s.loadPoliciesFromTrees(trees)
+	s.publishScannedTrees(trees, index.New(), headsAtScanStart, gensAtScanStart)
+	s.recordScannedHeads(headsAtScanStart, nil)
+	s.reconcileAfterScan()
+	startupStage("reload: %d tree(s) built (no index)", len(trees))
+	return nil
+}
+
+// loadPoliciesFromTrees 从树里的 SKILL.md 装载策略。
+//
+// 策略决定「写到哪里」「注入哪些规则」，与倒排表无关：索引关闭的实例
+// 照样要它，否则 put 找不到流水归宿、identity 也拿不到 inject 声明。
+func (s *Server) loadPoliciesFromTrees(trees []*memory.Tree) {
+	for _, t := range trees {
+		s.reloadPoliciesFromTree(t)
+	}
 }
 
 // publishScannedTrees 发布一份「全量扫描的结果」，但**不动扫描期间被写过的分支**。
@@ -1734,9 +1791,50 @@ func (s *Server) handleIdentity(w http.ResponseWriter, r *http.Request) {
 	//
 	// 没声明 role 的凭证（管理身份）不注入：它管实例，不干活，
 	// 宪法是给干活的分身看的。
-	if !s.callMayInject(caller) {
+	// 落点：role 里写的那一条，调用方读回去当自己的簿记（"这一轮的记录
+	// 落到哪棵树"）。服务端不替任何人选落点，也不认任何默认值——
+	// 没写就是空，调用方自己决定（显式给目标，或者不落）。
+	land := ""
+	if r, ok := s.activeRole(caller); ok {
+		land = r.Land
+	}
+	// 这个身份能声明哪些 role。`role ls` 是 root 的管理动词，受限凭证调不动
+	// （实测：zero-chat 调它得到「global administration verbs require ...」），
+	// 于是「我有哪些档案可用」在客户端就无从知道。放在这里是因为它本来就
+	// 属于「这个身份是什么」——与 land、inject 同一件事。
+	//
+	// 只列**绑给这个身份**的：没绑的 role 声明了也会被拒，列出来等于骗人。
+	usable := []string{}
+	if s.roles != nil {
+		for _, r := range s.roles.Roles() {
+			for _, id := range r.BoundTo {
+				if id == caller.Identity {
+					usable = append(usable, r.Name)
+					break
+				}
+			}
+		}
+	}
+	// inject 在两条路径上都要有，形状一致。
+	//
+	// 早先只有「不给」那条分支带 inject，成功路径只有 blocks。于是
+	// 「拿不到」有两种意思：inject=false（没 role）和「字段不存在」
+	// （有 role 但一个文件夹都没匹配上）。调用方没法把它们区分开，
+	// 只能靠看 blocks 是否为空来猜。
+	//
+	// 两个出口共用一份 map 构造：分开写就会像上次那样一边多一个字段。
+	send := func(inject bool, blocks []block) {
+		if blocks == nil {
+			blocks = []block{}
+		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"blocks": []block{}, "inject": false})
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"blocks": blocks, "inject": inject, "land": land, "roles": usable,
+		})
+	}
+
+	if !s.callMayInject(caller) {
+		send(false, nil)
 		return
 	}
 
@@ -1778,14 +1876,7 @@ func (s *Server) handleIdentity(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	// inject 在两条路径上都要有，形状一致。
-	//
-	// 早先只有「不给」那条分支带 inject，成功路径只有 blocks。于是
-	// 「拿不到」有两种意思：inject=false（没 role）和「字段不存在」
-	// （有 role 但一个文件夹都没匹配上）。调用方没法把它们区分开，
-	// 只能靠看 blocks 是否为空来猜。
-	_ = json.NewEncoder(w).Encode(map[string]any{"blocks": blocks, "inject": true})
+	send(true, blocks)
 }
 
 // serverInfo 是 MCP 的 serverInfo 块。
@@ -2709,11 +2800,8 @@ func putWhereTarget(line string) (string, bool) {
 		switch {
 		case f == "--where" || f == "--dry-run":
 			found = true
-		case f == "--session":
-			// 后面那个词是 session 的**值**，不是目标树。
-			i++
-		case strings.HasPrefix(f, "-"), strings.HasPrefix(f, "@"):
-			// 其它 flag、@session 位置词都不影响落点。
+		case strings.HasPrefix(f, "-"):
+			// flag 不影响落点。
 		default:
 			tgt = append(tgt, f)
 		}
@@ -2775,8 +2863,9 @@ func (s *Server) execStatement(line string, v Viewer, c Caller) (TermResult, err
 
 	case "recall":
 		if !s.indexEnabled {
-			return TermResult{}, fmt.Errorf("index is disabled on this instance (cold backup node); " +
-				"configure [index] enabled = true in zero-memcp.toml to enable search")
+			return TermResult{}, fmt.Errorf("index is disabled on this instance (no inverted index); " +
+				"configure [index] enabled = true in zero-memcp.toml to enable search; " +
+				"ls / log / read still work")
 		}
 		// recall <text>
 		//
@@ -3978,7 +4067,7 @@ func (s *Server) execStatement(line string, v Viewer, c Caller) (TermResult, err
 		// 「这台机器不建索引」——两件事的处置完全不同。
 		var text string
 		if !s.indexEnabled {
-			text = "index: disabled (cold backup node; configure [index] enabled = true to enable)"
+			text = "index: disabled ([index] enabled = false; ls / log / read still work, recall / grep do not)"
 		} else {
 			// 进度必须第一眼可见：索引是动态过程，而半份索引的表现是
 			// 「搜不到」——不写清楚，读的人会把「还没索引到」当成「没有」。
@@ -4067,10 +4156,12 @@ func (s *Server) execStatement(line string, v Viewer, c Caller) (TermResult, err
 		}, nil
 
 	case "grep":
-		if !s.indexEnabled {
-			return TermResult{}, fmt.Errorf("index is disabled on this instance (cold backup node); " +
-				"configure [index] enabled = true in zero-memcp.toml to enable search")
-		}
+		// grep 不靠倒排表：它扫内存树里的候选块、读盘做正则匹配。
+		// 倒排只在「中文二字组」时用于收窄候选，而那一支自带
+		// idx.Docs() >= len(cands) 的守卫，索引关闭时自然跳过。
+		//
+		// 早先这里报错拒收，那是同一个 bug 的另一面：把「不建倒排表」
+		// 错当成「没有树」。
 		// grep [-i] [-c|-l] <pattern> --in <addr>[,<addr>...]
 		//
 		// 正则匹配全文，带上下文。
@@ -4172,7 +4263,7 @@ func (s *Server) execStatement(line string, v Viewer, c Caller) (TermResult, err
 		// 报错要说清替代做法，否则调用方会以为只是写法问题，换棵树再试一次。
 		if hasFlag(rest, "--scope") {
 			return TermResult{}, invalidf(nil,
-				"grep: 不接受 --scope（树可能大到超时：@main.chat 就是 59041 篇正文 ≈ 94 秒）。\n"+
+				"grep: 不接受 --scope（一棵树可能大到超时：正文篇数不受调用方控制）。\n"+
 					"grep 只接受具体文件，两步走：\n"+
 					"  1) recall <词> --scope <树>     先拿到候选地址\n"+
 					"  2) grep <pattern> --in <地址>   只在那几篇里找")
@@ -4191,7 +4282,7 @@ func (s *Server) execStatement(line string, v Viewer, c Caller) (TermResult, err
 		// 直接拒绝比跑到超时好：至少能告诉它该怎么改。
 		if len(inAddrs) == 0 {
 			return TermResult{}, invalidf(nil,
-				"grep: 必须给具体文件。全库扫描会读 14 万篇正文（实测 26 秒到 90 秒超时）。\n"+
+				"grep: 必须给具体文件。全库扫描的代价与正文篇数成正比，会慢到超时。\n"+
 					"  grep <pattern> --in <addr>[,<addr>...]   只在这几篇里找（recall 的结果就是地址）\n"+
 					"要在一棵树里找：先 recall <词> --scope <树>，再把它的地址喂给 --in。\n"+
 					"找「跟这个意思相关的有哪些」用 recall，不要用 grep。")
@@ -4214,19 +4305,6 @@ func (s *Server) execStatement(line string, v Viewer, c Caller) (TermResult, err
 		// log @main.chat 与 log @main.shared 返回同一批内容。
 		n := 5
 		scope := ""
-		// --session <id>：把一条会话从头到尾拎出来。
-		//
-		// 会话 id 不在路径上（一轮的目录名只有时间），所以这是唯一
-		// 能「按会话回忆」的入口——recall 给的是片段，它给的是那一整条线。
-		wantSession := ""
-		allOfSession := false
-		if rv, ok := takeFlagValue(rest, "--session"); ok {
-			wantSession, rest = rv.val, rv.rest
-		}
-		if hasFlag(rest, "--all") {
-			allOfSession = true
-			rest = stripFlags(rest, "--all")
-		}
 		// 未知开关必须当场报错，不能当 scope 吞掉。
 		//
 		// 踩过的坑（实机）：`log BlackEggAI/weft -n 4` 里 `-n` 不是数字，
@@ -4235,7 +4313,7 @@ func (s *Server) execStatement(line string, v Viewer, c Caller) (TermResult, err
 		// 而调用方会照着空结果继续往下做判断。
 		if bad, ok := unknownFlag(rest); ok {
 			return TermResult{}, invalidf(map[string]any{"flag": bad},
-				"unknown flag for log: %s\nlog [<project>[@<branch>][:<path>]] [N] [--session <id> [--all]]", bad)
+				"unknown flag for log: %s\nlog [<project>[@<branch>][:<path>]] [N]", bad)
 		}
 		for _, f := range splitWords(rest) {
 			if parsed, err := strconv.Atoi(strings.TrimPrefix(f, "-")); err == nil && parsed > 0 {
@@ -4247,24 +4325,6 @@ func (s *Server) execStatement(line string, v Viewer, c Caller) (TermResult, err
 				continue
 			}
 			scope = f
-		}
-		if wantSession != "" {
-			// 缺省给 50 轮：会话通常几十轮，一次看完比来回滑省事。
-			limit := n
-			if !allOfSession && limit == 5 {
-				limit = 50
-			}
-			if allOfSession {
-				limit = 0
-			}
-			txt, found, err := s.execSession(c, wantSession, scope, limit)
-			if err != nil {
-				return TermResult{}, err
-			}
-			if !found {
-				return TermResult{Text: txt, Empty: true, EmptyReason: string(RefusalNotFound)}, nil
-			}
-			return TermResult{Text: txt}, nil
 		}
 		logText, logErr := s.execLog(n, scope, c)
 		if logErr != nil {
@@ -4926,8 +4986,8 @@ func (s *Server) execGrepWith(pattern string, scopes []string, c Caller, opts gr
 		return "", false, fmt.Errorf("grep: 这个模式会扫 %d 篇正文（上限 %d），慢到超时——不是 grep 该用的场景。\n"+
 			"grep 用于「这个精确字面量在哪」：IP、端口、QQ 号、函数名、hash。\n"+
 			"换成：\n"+
-			"  recall <词>                  按意思/相关度找（走倒排+语义，0.6 秒）\n"+
-			"  grep <字面量> --scope <树>    把范围收到一棵树（通常只剩几十篇）\n"+
+			"  recall <词>                  按意思/相关度找（走倒排+语义）\n"+
+			"  grep <字面量> --in <那些地址>  把范围收到几篇具体文件\n"+
 			"  read <addr>                 已知地址时直接读全文",
 			len(cands), maxGrepCands)
 	}
@@ -5097,7 +5157,7 @@ func (s *Server) turnsUnder(c Caller, keep func(memory.Block) bool) []*turn {
 			// 出处与侧挂不是记忆，不进时间轴。
 			// 不滤的话最近 10 条里 6 条是 `src.md` / `ses.md`——
 			// 它们的时间跟正文一样新，于是稳稳占住「最近」的位置。
-			if provSidecar(b.Path) || strings.HasSuffix(b.Path, ".meta") {
+			if isProvenance(b.Path) {
 				continue
 			}
 			if keep != nil && !keep(b) {
@@ -5273,7 +5333,7 @@ func (s *Server) execLs(rest string, c Caller) (string, bool, error) {
 	// 不滤的后果是每一轮多两行（src.md / ses.md），一轮本来就 5~25 个文件，
 	// 多出来的那两行把真正的内容挤到屏幕外，而看的人还以为它们是记忆。
 	noise := func(path string) bool {
-		if provSidecar(path) || strings.HasSuffix(path, ".meta") {
+		if isProvenance(path) {
 			return true
 		}
 		return false

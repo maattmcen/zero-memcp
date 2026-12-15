@@ -538,6 +538,17 @@ func (st *opLogStore) For(project, branch string) (*opLog, error) {
 	return actual.(*opLog), nil
 }
 
+// opLogFor 取某条分支的命令日志，顺带处理「这个实例根本没开命令流」。
+//
+// 四处调用各自写一遍 `if s.opLogs == nil` + For，改一处漏一处就会
+// 变成 nil 解引用 panic——而命令流是可选组件，构造时不给就没有。
+func (s *Server) opLogFor(project, branch string) (*opLog, error) {
+	if s.opLogs == nil {
+		return nil, fmt.Errorf("oplog is not initialised")
+	}
+	return s.opLogs.For(project, branch)
+}
+
 // escapeLogPart 把项目名/分支名转成安全的单段文件名。
 //
 // 用 URL path 转义：斜杠变 %2F，可读性还在，且可逆。
@@ -551,10 +562,7 @@ func escapeLogPart(s string) string {
 // 这是命令流的**唯一生产者入口**：write/delete/mv/cp 都经这里。
 // 同步对端时发的也是这同一份日志——不存在「同步专用」的第二套数据。
 func (s *Server) recordTreeOp(project, branch string, kind opKind, path, from, mode, sha string) (treeOp, error) {
-	if s.opLogs == nil {
-		return treeOp{}, fmt.Errorf("oplog is not initialised")
-	}
-	l, err := s.opLogs.For(project, branch)
+	l, err := s.opLogFor(project, branch)
 	if err != nil {
 		return treeOp{}, err
 	}
@@ -567,10 +575,7 @@ func (s *Server) recordTreeOp(project, branch string, kind opKind, path, from, m
 // 一批 set 条目，作为**一条**命令追加——对端要么整棵落地，要么整棵
 // 等 blob，不会看到半棵树。
 func (s *Server) recordTreeBatch(project, branch string, entries []opEntry) (treeOp, error) {
-	if s.opLogs == nil {
-		return treeOp{}, fmt.Errorf("oplog is not initialised")
-	}
-	l, err := s.opLogs.For(project, branch)
+	l, err := s.opLogFor(project, branch)
 	if err != nil {
 		return treeOp{}, err
 	}

@@ -2,18 +2,15 @@ package server
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
 	"github.com/open-mcp-ai/zero-memcp/internal/gitstore"
-	"github.com/open-mcp-ai/zero-memcp/internal/memory"
 )
 
-// 时间轴上的两个动作：**滑**（在命中点前后看几轮）和**拎**（把一条会话
-// 从头到尾捞出来）。
+// 时间轴上的动作：**滑**（在命中点前后看几轮）。
 //
-// 它们共用的前提是 turnsUnder 已经把树归成轮次并按时间排好；这里只做
+// 前提是 turnsUnder 已经把树归成轮次并按时间排好；这里只做
 // 「从哪儿开始、要几轮」和「按什么筛」。
 
 // roundWindow 从某个轮次出发，向前/向后各取若干轮。
@@ -104,128 +101,6 @@ func (s *Server) execWindow(c Caller, anchor *turn, before, after int) (string, 
 		}
 	}
 	return strings.TrimRight(sb.String(), "\n"), nil
-}
-
-// sessionTurns 找出属于同一条会话的全部轮次。
-//
-// 判据是**路径**：`sessions/<会话id>/…`。会话 id 在路径里，所以这是
-// 一次纯内存筛选，不读任何出处文件。
-//
-// 这也是为什么它不做成「索引里的一个字段」：会话 id 是写入方的事，
-// 服务端不记住业务字段（那条教训写在 isSemanticBlock 的注释里）。
-func (s *Server) sessionTurns(c Caller, session string, scope string) []*turn {
-	session = strings.TrimSpace(session)
-	if session == "" {
-		return nil
-	}
-	// 会话 id 就在**路径里**，所以这里只是内存筛选，归组交给 turnsUnder。
-	//
-	// # 这条路换过三次，前两次都错
-	//
-	//  1. 逐轮读出处文件（ses.md / .meta）：main.chat 的 96,072 条要
-	//     建一张全量 path->hash 表，repo.List 实测 38.6 秒，加逐轮判定
-	//     共 43–72 秒。
-	//  2. 改成扫内存树里的 ses.md：快（0.16 秒），但**结果是错的**——
-	//     refreshPath 只更新被写的那个文件，sidecar 要等整分支重扫才
-	//     进 Blocks。实测 main.chat 里 ses.md 数量为 0，dogfood.0 有
-	//     20 多轮却只有 1 个。快的代价是漏。
-	//  3. 现在：写入时把 session 放进路径（见 writenote.go），
-	//     路径本身就是完整的、与写盘同一时刻生效的事实。存量数据
-	//     已按同一规则重洗，所以新旧数据走同一条路。
-	//
-	// 判据是「路径里有一段正好等于会话 id」，不是 strings.Contains：
-	// 后者会让会话 `abc` 命中 `2026-abc-01` 这种不相关的段。
-	want, werr := sanitizeSession(session)
-	if werr != nil || want == "" {
-		// 不合法的会话 id 不可能出现在任何路径里，所以结果是空集。
-		return nil
-	}
-	var keep func(memory.Block) bool
-	if scope == "" {
-		keep = func(b memory.Block) bool { return pathHasSegment(b.Path, want) }
-	} else {
-		keep = func(b memory.Block) bool {
-			return pathHasSegment(b.Path, want) &&
-				addrUnderScope(memory.MakeID(b.Project, b.Branch, b.Path), scope)
-		}
-	}
-	return s.turnsUnder(c, keep)
-}
-
-// pathHasSegment 判断路径的前两段是否正好是 `sessions/<want>`。
-//
-// 只认这一个位置，不做「任意一段相等」：那样会话 `record` 会命中所有
-// 落在 record 层的记忆——那不是「这条会话的记录」，而是「所有记录」。
-// 会话的写法是 `sessions/<session>/<层>/<日期>/<槽>/<轮次id>`，
-// 所以前缀是唯一且精确的判据。
-func pathHasSegment(path, want string) bool {
-	if want == "" {
-		return false
-	}
-	rest, ok := strings.CutPrefix(path, "sessions/")
-	if !ok {
-		return false
-	}
-	i := strings.IndexByte(rest, '/')
-	if i < 0 {
-		return false
-	}
-	return rest[:i] == want
-}
-
-// execSession 列出一条会话的全部轮次。
-//
-// 排序按时间**正序**：回忆一条会话是从头读的。「最近 20 条」那种倒序
-// 在这里是错的——它把开头切掉，而开头正是「我们为什么聊这个」。
-func (s *Server) execSession(c Caller, session, scope string, limit int) (string, bool, error) {
-	turns := s.sessionTurns(c, session, scope)
-	if len(turns) == 0 {
-		return "no turns in session " + session, false, nil
-	}
-	sort.SliceStable(turns, func(i, j int) bool {
-		if turns[i].t != turns[j].t {
-			return turns[i].t < turns[j].t
-		}
-		return turns[i].rep.Path < turns[j].rep.Path
-	})
-	total := len(turns)
-	truncated := false
-	if limit > 0 && total > limit {
-		// 从头留：回忆会话要的是开头。
-		turns = turns[:limit]
-		truncated = true
-	}
-
-	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("=== 会话 %s（%d 轮", session, total))
-	if truncated {
-		sb.WriteString(fmt.Sprintf("，这里只给前 %d 轮", limit))
-	}
-	sb.WriteString("）===\n")
-	for _, t := range turns {
-		b := t.rep
-		virt := s.virtualPath(c, b.Project, b.Branch, b.Path)
-		if t.dir != "" {
-			virt = s.virtualPath(c, b.Project, b.Branch, t.dir)
-		}
-		if virt == "" {
-			continue
-		}
-		when := "(no date)"
-		if t.t != 0 {
-			when = time.Unix(t.t, 0).Format("2006-01-02 15:04:05")
-		}
-		sb.WriteString(fmt.Sprintf("\n%s  (%s)\n", virt, when))
-		if snip := s.snippet(b.Addr(), "", 200); snip != "" {
-			for _, ln := range strings.Split(snip, "\n") {
-				sb.WriteString("    " + ln + "\n")
-			}
-		}
-	}
-	if truncated {
-		sb.WriteString(fmt.Sprintf("\n(还有 %d 轮，用 log --session %s --all 看全)\n", total-len(turns), session))
-	}
-	return strings.TrimRight(sb.String(), "\n"), true, nil
 }
 
 // readDirFor 取一个轮次目录下的全部文件。

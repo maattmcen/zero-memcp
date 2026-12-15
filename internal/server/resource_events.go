@@ -106,8 +106,6 @@ type resourceEvent struct {
 type EventOrigin struct {
 	// Identity 是写入凭证对应的身份名。
 	Identity string `json:"identity,omitempty"`
-	// Session 是写入方声明的会话标识（由客户端在 put 时带上来）。
-	Session string `json:"session,omitempty"`
 	// Endpoint 是本机端点名（多机场景下区分 laptop / desktop）。
 	Endpoint string `json:"endpoint,omitempty"`
 }

@@ -74,32 +74,29 @@ func TestTermcpPutRejectsMixedReference(t *testing.T) {
 	}
 }
 
-// TestTermcpPutWithTreeAndSession 锁定双位置参数的 put。
+// TestTermcpPutWithTreeAndFile 锁定带文件树的目标形状：`put <tree>/ $TEXT`。
 //
-// 这是真实扩展每轮落盘用的形状：`put <target>/ @<session> -- $TEXT`。
-// 早期的词表迁移在这里炸了：termcp 的 payload 动词只认一个 target，
-// `@<session>` 和正文引用挤在同一个 payload span 里被拒绝
-// （"a variable cannot sit inside a shell line"）。
-// Go 测试先前只覆盖了「只有树」或「只有 @session」的形状，两者都有
-// 的这条只在真实 pi 运行里才暴露——这也是「必须真跑」的又一个例证。
-func TestTermcpPutWithTreeAndSession(t *testing.T) {
+// 早期的词表迁移在这里炸过：termcp 的 payload 动词只认一个 target，
+// 位置词和正文引用挤在同一个 payload span 里被拒绝
+// （"a variable cannot sit inside a shell line"）。这条只在真实 pi 运行里
+// 才暴露——「必须真跑」的又一个例证。
+func TestTermcpPutWithTreeAndFile(t *testing.T) {
 	srv, _ := newTestServer(t, "")
 	c := srv.rootCaller()
 	v := Viewer{Channel: "test"}
 
 	res, err := srv.execTermVars(
-		"put daily@zero:fact/ --session real-session-uuid $TEXT",
+		"put daily@zero:fact/  $TEXT",
 		map[string]string{"TEXT": "双位置参数的正文; 含分号 && 逻辑符"},
 		nil, v, c)
 	if err != nil {
-		t.Fatalf("put <tree> @<session> -- $TEXT 应可解析并执行: %v", err)
+		t.Fatalf("put <tree> $TEXT 应可解析并执行: %v", err)
 	}
 	if !strings.Contains(res.Text, "ok daily@zero:") {
 		t.Fatalf("应写入成功: %s", res.Text)
 	}
 
-	// @session 进的是切片 front-matter（session: xxx），不在 ok 行里。
-	// 早先断言放在 ok 行上，永远不会命中——这是断言位置错，不是功能错。
+	// 地址在 ok 行的第一个词里。
 	addr := strings.Fields(strings.TrimSpace(res.Text))
 	var slice string
 	for _, f := range addr {
@@ -115,20 +112,16 @@ func TestTermcpPutWithTreeAndSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read 回写切片失败: %v", err)
 	}
-	// --session 进同名 .meta 当溯源，**不进正文、不进判重指纹**。
-	//
 	// 正文必须裸：带元数据就会让同一段内容算出不同的 blob 哈希，
 	// git 的内容寻址当场失效——这是 2026-12-06 实测 66.6 MB
 	// 重复存储的直接原因。
-	if strings.Contains(read.Text, "session:") {
-		t.Fatalf("落盘正文必须是裸的: %s", read.Text)
-	}
-	meta, err := srv.execTermVars("read "+strings.TrimSuffix(slice, ".md")+".meta --raw", nil, nil, v, c)
-	if err != nil {
-		t.Fatalf("读取出处失败: %v", err)
-	}
-	if !strings.Contains(meta.Text, "real-session-uuid") {
-		t.Fatalf("出处旁挂应带 session: %s", meta.Text)
+	//
+	// 这条曾经假通过：断言查的是「出处旁挂带 session」，而 .meta 早就不再
+	// 写入，read 一个不存在的路径回的是 `…(not found on daily@zero)`，
+	// 答案里恰好带着地址（地址里恰好带着 session 段）。两边都取消之后，
+	// 断言只留下真正要看的东西：写进去的路径必须读得回来。
+	if strings.Contains(read.Text, "not found on") {
+		t.Fatalf("写进去的路径必须读得回来: %s", read.Text)
 	}
 	if !strings.Contains(read.Text, "双位置参数的正文; 含分号 && 逻辑符") {
 		t.Fatalf("正文应逐字保留: %s", read.Text)
@@ -155,7 +148,7 @@ func TestReferenceCheckOnlyOnPayloadVerbs(t *testing.T) {
 	// payload 动词：未声明的引用必须拒绝，否则字面量进了记忆库。
 	for _, line := range []string{
 		"put daily@zero:fact $MISSING",
-		"put --session s $MISSING",
+		"put  $MISSING",
 		"write daily@zero:fact/x.md $MISSING",
 		"remote-key put --name k $MISSING",
 	} {

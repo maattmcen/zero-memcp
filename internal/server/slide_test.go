@@ -8,7 +8,7 @@ import (
 // putAs 落一片，返回它的地址（与 roundview_test 同一口径）。
 func putAs(t *testing.T, s *Server, c Caller, at, as, body string) string {
 	t.Helper()
-	res, err := s.execTermVars("put daily@main --session sess-test --at "+at+" --as "+as+" $TEXT",
+	res, err := s.execTermVars("put daily@main  --at "+at+" --as "+as+" $TEXT",
 		map[string]string{"TEXT": body}, nil, Viewer{}, c)
 	if err != nil {
 		t.Fatalf("put %s: %v", as, err)
@@ -88,62 +88,5 @@ func TestReadAroundRejectsNonTurnAddress(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "not part of a turn") {
 		t.Fatalf("错误信息该说清原因: %v", err)
-	}
-}
-
-// 一条会话要能整个拎出来，按时间正序。
-func TestLogSessionPullsWholeConversation(t *testing.T) {
-	s, _ := newTestServer(t, "")
-	c := Caller{User: "zero", Root: true}
-	sid := "8f2a1c04-aaaa-bbbb-cccc-ddddeeeeffff"
-	other := "11111111-2222-3333-4444-555566667777"
-
-	put := func(at, as, body, session string) {
-		t.Helper()
-		if _, err := s.execTermVars("put daily@main --session "+session+" --at "+at+" --as "+as+" $TEXT",
-			map[string]string{"TEXT": body}, nil, Viewer{}, c); err != nil {
-			t.Fatalf("put %s: %v", as, err)
-		}
-	}
-	put("2026-11-03T09:00:00+08:00", "q.md", "会话开头的问题", sid)
-	put("2026-11-03T09:00:00+08:00", "a.md", "会话开头的回答", sid)
-	put("2026-11-03T10:00:00+08:00", "q.md", "会话结尾的问题", sid)
-	put("2026-11-03T10:00:00+08:00", "a.md", "会话结尾的回答", sid)
-	put("2026-11-03T11:00:00+08:00", "q.md", "另一条会话的问题", other)
-	waitIndexReady(t, s)
-
-	res, err := s.execTermVars("log --session "+sid, nil, nil, Viewer{}, c)
-	if err != nil {
-		t.Fatalf("log --session: %v", err)
-	}
-	out := res.Text
-	if !strings.Contains(out, "会话开头的问题") || !strings.Contains(out, "会话结尾的问题") {
-		t.Fatalf("会话的两头都该在:\n%s", out)
-	}
-	if strings.Contains(out, "另一条会话的问题") {
-		t.Fatalf("别的会话混进来了:\n%s", out)
-	}
-	// 回忆会话是从头读的：正序，不是「最近 N 条」。
-	if i, j := strings.Index(out, "会话开头"), strings.Index(out, "会话结尾"); i > j {
-		t.Fatalf("会话应该按时间正序:\n%s", out)
-	}
-	// 一轮一条，不是一片一条。
-	if n := strings.Count(out, "会话开头"); n != 1 {
-		t.Fatalf("同一轮出现了 %d 次:\n%s", n, out)
-	}
-}
-
-func TestLogSessionUnknownIsNotFound(t *testing.T) {
-	s, _ := newTestServer(t, "")
-	c := Caller{User: "zero", Root: true}
-	putTurn(t, s, c, "2026-11-04T09:00:00+08:00", "某轮的问题", "答")
-	waitIndexReady(t, s)
-
-	res, err := s.execTermVars("log --session 00000000-0000-0000-0000-000000000000", nil, nil, Viewer{}, c)
-	if err != nil {
-		t.Fatalf("log --session: %v", err)
-	}
-	if !res.Empty {
-		t.Fatalf("空会话要按「没找到」报，而不是一段正常输出: %+v", res)
 	}
 }

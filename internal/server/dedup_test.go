@@ -23,7 +23,7 @@ name = "alice"
 root = true
 `)
 
-	res1, err := s.ExecLineVars(context.Background(), "put --session sess-1 $1", nil, []string{"太阳从东边升起"})
+	res1, err := s.ExecLineVars(context.Background(), "put  $1", nil, []string{"太阳从东边升起"})
 	if err != nil {
 		t.Fatalf("第一次写入失败: %v", err)
 	}
@@ -34,7 +34,7 @@ root = true
 	path1 := strings.TrimPrefix(addr1, "ok ")
 
 	// 第二次写一模一样的（同 kind、同 session、同 text）
-	res2, err := s.ExecLineVars(context.Background(), "put --session sess-1 $1", nil, []string{"太阳从东边升起"})
+	res2, err := s.ExecLineVars(context.Background(), "put  $1", nil, []string{"太阳从东边升起"})
 	if err != nil {
 		t.Fatalf("第二次写入失败: %v", err)
 	}
@@ -53,7 +53,7 @@ root = true
 	// 新文件里带着完整逐字历史，重放时每个会话都把全部历史重写一遍。
 	// 实测一条链 28 个会话累计 80,290 轮回答，去重后只有 6,498 轮，
 	// 重复占 91.9%。出处（哪个会话）不属于这条记忆的身份。
-	res3, err := s.ExecLineVars(context.Background(), "put --session sess-2 $1", nil, []string{"太阳从东边升起"})
+	res3, err := s.ExecLineVars(context.Background(), "put  $1", nil, []string{"太阳从东边升起"})
 	if err != nil {
 		t.Fatalf("第三次写入失败: %v", err)
 	}

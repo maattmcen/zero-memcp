@@ -666,7 +666,6 @@ func (s *Server) execCommit(rest string, c Caller, defaultBranch string) (string
 	// 「我自己写的」和「别人写的」，自激循环是否成立交给客户端策略决定。
 	s.publishTreeChange(proj, branch, "", prev, sha, EventOrigin{
 		Identity: c.Identity,
-		Session:  c.Session,
 		Endpoint: s.cfg.Endpoint,
 	})
 	// 不调用 s.Reload()！

@@ -17,12 +17,11 @@ func TestPutPieceTableWritesWholeRound(t *testing.T) {
 	srv, dataDir := setupMountServer(t)
 	tok := mintRestricted(t, dataDir, auth.Claims{Sub: "zero", Name: "boss", Cap: "rwx"})
 
-	session := "01a243ea-6196-723a-8dec-7cf98b2440ae"
 	at := "2026-11-11T11:30:32.322+08:00"
 	out, err := callMCPRaw(t, srv, tok, map[string]any{
 		"name": "mem",
 		"arguments": map[string]any{
-			"cmd": "put --branch blackegg/daily@main --session " + session + " --at " + at + " $ROUND",
+			"cmd": "put --branch blackegg/daily@main  --at " + at + " $ROUND",
 			"vars": map[string]string{
 				"ROUND": `{"q.md":"问的是什么","a.md":"答的是什么","t/001.md":"第一片思维","t/002.md":"第二片思维"}`,
 			},
@@ -37,7 +36,8 @@ func TestPutPieceTableWritesWholeRound(t *testing.T) {
 	}
 
 	// 四片必须都在同一个轮次目录下，且每片内容就是它自己那一份。
-	base := "sessions/" + session + "/2026-11-11/"
+	// 顶层就是调用方给的树名（这里没给，于是日期在根上）。
+	base := "2026-11-11/"
 	want := map[string]string{
 		"q.md":     "问的是什么",
 		"a.md":     "答的是什么",
@@ -133,7 +133,7 @@ func TestPutPieceTableLeavesPlainTextAlone(t *testing.T) {
 // --as 与表不能同时给：一个说「这一片叫什么」，一个说「这些片各叫什么」。
 func TestPutPieceTableRefusesAsFlag(t *testing.T) {
 	spec := putSpec{Explicit: "daily@main"}
-	_, err := (&Server{}).putBodyAt("daily@main", `{"q.md":"x"}`, "", "q.md", "", time.Now(), Caller{})
+	_, err := (&Server{}).putBodyAt("daily@main", `{"q.md":"x"}`, "q.md", "", time.Now(), Caller{})
 	if err == nil {
 		t.Fatal("--as together with a piece table must be refused")
 	}
@@ -155,7 +155,7 @@ func TestPutTableThroughVars(t *testing.T) {
 	out, err := callMCPRaw(t, srv, tok, map[string]any{
 		"name": "mem",
 		"arguments": map[string]any{
-			"cmd": "put --branch blackegg/daily@main --session 01a243ea-6196-723a-8dec-7cf98b2440ae" +
+			"cmd": "put --branch blackegg/daily@main" +
 				" --at 2026-11-11T11:30:32+08:00 $ROUND",
 			"vars": map[string]any{
 				"ROUND": map[string]any{"q.md": "问", "a.md": "答"},
@@ -181,7 +181,7 @@ func TestPutArgsTableWithoutReference(t *testing.T) {
 	out, err := callMCPRaw(t, srv, tok, map[string]any{
 		"name": "mem",
 		"arguments": map[string]any{
-			"cmd": "put --branch blackegg/daily@main --session 01a243ea-6196-723a-8dec-7cf98b2440ae" +
+			"cmd": "put --branch blackegg/daily@main" +
 				" --at 2026-11-11T11:30:32+08:00",
 			"args": map[string]any{"q.md": "问", "a.md": "答", "t/001.md": "想"},
 		},

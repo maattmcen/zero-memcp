@@ -55,28 +55,23 @@ const (
 //	旧白名单（thought/record/review/fact）一条也匹配不上，10 万篇静默归进同一个
 //	空层，分层 RRF 当场退化成「什么都不分」。
 //
-// 现在的判据只有一条规则：**轮次目录里的部件按文件名分，其余按第一段目录分。**
+// 现在的判据只有两条规则：**轮次目录里的部件按文件名分，其余按「日期前面那一段」分。**
 //
 //	daily@zero/2026-11-11/069/113032.322562-local/q.md   -> "q"      （轮次部件）
 //	daily@zero/2026-11-11/069/113032.322562-local/t/001.md -> "t"    （轮次部件）
-//	daily@zero/thought/2026-11-27/101500.1-2-x.md        -> "thought"（旧布局的桶）
-//	daily@zero/law/00-who-speaks.md                      -> "law"    （文档型）
+//	daily@zero/thought/2026-11-27/101500.1-2-x.md        -> "thought"（桶）
+//	daily@zero/law/00-who-speaks.md                      -> "law"    （文档型，无日期）
 //	daily@zero/2026-11-27/a.md                           -> ""       （根级切片，独立层）
 //
 // 为什么用「父目录名是不是轮次 id」而不是数路径段数：段数是布局的巧合，
 // 而轮次 id 的形状（HHMMSS.微秒-endpoint）是被写入侧钉死的语义。
+//
+// 那两条都不是业务词表，也不认任何一个目录名（包括曾经写死的 `sessions/`）：
+// 认名字就会在布局一换时默默失灵，而那是 2026-12-06 发生过的真事。
 func layerOfAddr(addr string) string {
 	_, _, path, ok := memory.SplitID(addr)
 	if !ok {
 		return ""
-	}
-	// 会话数据的路径是 `sessions/<session>/<原路径>`，多出来的两段会让下面的
-	// 「第一段目录」规则判成 "sessions"——所有轮次外的文件（thought 切片、
-	// 旧桶里的文档）塌进同一层，分层 RRF 静默退化。先剥掉这两段再判。
-	if rest, ok := strings.CutPrefix(path, "sessions/"); ok {
-		if i := strings.Index(rest, "/"); i > 0 {
-			path = rest[i+1:]
-		}
 	}
 	dir, base := pathDirBase(path)
 
@@ -88,16 +83,28 @@ func layerOfAddr(addr string) string {
 	if isRoundDirName(dirBaseName(gd)) {
 		return dirBaseName(dir)
 	}
-	// 旧布局的桶 / 文档型的主题目录：第一段目录。
+	// 其余：**日期段前面那一段**就是层。
 	//
-	// 日期目录不算层：那是**时间**维度，不是种类维度。把它当层会让
+	// 日期目录自己不算层：那是**时间**维度，不是种类维度。把它当层会让
 	// 分层 RRF 每天开一个新榜单，30 天 = 30 层 × 每层 8 条，
 	// top-N 全被日期占满，真正的种类反而摊平。
-	if i := strings.Index(path, "/"); i > 0 {
-		if looksLikeDate(path[:i]) {
-			return ""
+	//
+	// 这样「桶在前」与「桶在后」两种布局都自动对：`thought/<日期>/x.md`
+	// 与 `<会话>/thought/<日期>/x.md` 的层都是 thought，不需要认识
+	// 中间那一层叫什么。
+	segs := strings.Split(path, "/")
+	if looksLikeDate(segs[0]) {
+		// 日期就在根下：没有种类维度，独立层。
+		return ""
+	}
+	for i := 1; i < len(segs); i++ {
+		if looksLikeDate(segs[i]) {
+			return segs[i-1]
 		}
-		return path[:i]
+	}
+	// 没有日期：第一段目录就是层（文档型记忆）。
+	if len(segs) > 1 {
+		return segs[0]
 	}
 	return ""
 }

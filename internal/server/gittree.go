@@ -12,6 +12,32 @@ import (
 	"github.com/open-mcp-ai/zero-memcp/internal/memory"
 )
 
+// isSkillPath 报告这条路径是不是 SKILL.md（根下或任何子树下）。
+//
+// 这个判据散落在 5 处（扫树时解策略、写入后重解、快照回载、
+// 排除分支时只看它），写错任何一处都是静默的：策略不更新就等于
+// 「谁能看见什么」没跟着改。所以只留一份。
+func isSkillPath(path string) bool {
+	return path == "SKILL.md" || strings.HasSuffix(path, "/SKILL.md")
+}
+
+// reloadPoliciesFromTree 从一棵树里的 SKILL.md 重新解析写入策略。
+//
+// 策略决定「写到哪里」「注入哪些规则」，与倒排表无关：索引关闭的实例
+// 照样要它。三处调用（全量扫描后、分支重扫后、快照回载后）做的是同一件
+// 事，分开写就会像早先那样一处改了、另两处没跟上——而症状是策略
+// 静默不更新，也就是「谁能看见什么」没跟着改。
+func (s *Server) reloadPoliciesFromTree(t *memory.Tree) {
+	for _, b := range t.Blocks {
+		if !isSkillPath(b.Path) {
+			continue
+		}
+		if data, rerr := s.readBlock(b); rerr == nil {
+			s.policies.Store(t.Project, manifest.Parse(t.Project, data))
+		}
+	}
+}
+
 // loadGitTrees 按分支扫描所有项目，构建内存树。
 func (s *Server) loadGitTrees(defaultBranch string) ([]*memory.Tree, error) {
 	projects, err := s.projects.Projects()
@@ -463,15 +489,11 @@ func classifyContent(project, path string, data []byte, mode gitstore.Mode) (pol
 //
 // exists=false 表示这个文件已经从树里消失（delete）。
 func (s *Server) refreshPath(project, branch, path string, exists bool) error {
-	// 索引关闭时这条路径没有意义：Git 已经写完了，只是不建倒排表。
-	//
-	// 这行漏掉的后果（2026-11-24 实测）：backup-node 的 status 明明写着
-	// index: disabled，容器却在接收命令流时逐个路径建索引，
-	// 内存从 3.97 MiB 涨到 1.547 GiB、CPU 95%，整机只剩几百 MB。
-	// 「配置说不建、代码还在建」比完全不建更坏——人以为省了。
-	if !s.indexEnabled {
-		return nil
-	}
+	// 索引关闭时仍然要更新树：树是 ls / log / WebUI 目录树读的东西，
+	// 它来自 Git，与倒排表无关。真正不建的是倒排表——下面的
+	// s.branchIndexed() 在索引关闭时返回 false，所以 idx.AddWithTime
+	// 不会被调到（2026-11-24 backup-node 内存涨到 1.5 GiB 就是它）。
+	// 早先这里直接 return：于是关掉索引的实例写完文件后 ls 看不见它。
 	repo, err := s.projects.Get(project)
 	if err != nil {
 		return fmt.Errorf("open project %s: %w", project, err)
@@ -572,7 +594,7 @@ func (s *Server) refreshPath(project, branch, path string, exists bool) error {
 	}
 
 	// ③ SKILL.md 变了要重解析策略：它决定「谁能看见什么」。
-	if exists && (path == "SKILL.md" || strings.HasSuffix(path, "/SKILL.md")) {
+	if exists && isSkillPath(path) {
 		if data, rerr := block.Read(); rerr == nil {
 			s.policies.Store(project, manifest.Parse(project, data))
 		}
@@ -592,17 +614,9 @@ func (s *Server) refreshPath(project, branch, path string, exists bool) error {
 // 出错时返回错误，调用方应当退回 Reload()——安全的那条路永远留着。
 func (s *Server) refreshBranch(project, branch string) error {
 	// 索引关闭时不重扫分支。
-	//
-	// 「分支头移动 → 增量刷新」是外部推进（另一台机器同步、agent 提交）
-	// 的常态路径，不是启动路径——只拦启动那一次根本不够。
-	// 实测（2026-11-24，backup-node）：启动日志老实写着 index: disabled，
-	// 300 秒后一次 head movement 触发全量重扫，17 分钟 + 61 MB 索引，
-	// 随后每 30 秒存一次 61 MB 快照，8 小时烧掉 359 分钟 CPU、
-	// 常驻 1.6 GiB 内存，而 status 上还写着 disabled。
-	// 冷备份节点不上报这种人——它连 grep/recall 都拒绝执行。
-	if !s.indexEnabled {
-		return nil
-	}
+	// 索引关闭时仍然要刷新树（同 refreshPath）：不刷的话外部推进
+	// 在 ls / WebUI 里永远看不到。倒排表不会建——下面所有
+	// idx.AddBatch 都在 s.branchIndexed() 守卫里，关闭时它是 false。
 	repo, err := s.projects.Get(project)
 	if err != nil {
 		return fmt.Errorf("open project %s: %w", project, err)
@@ -613,13 +627,7 @@ func (s *Server) refreshBranch(project, branch string) error {
 	}
 
 	// SKILL.md 的策略在扫描时已经解析过，这里只需要把可能变化的那份换上去。
-	for _, b := range tree.Blocks {
-		if b.Path == "SKILL.md" || strings.HasSuffix(b.Path, "/SKILL.md") {
-			if data, rerr := s.readBlock(b); rerr == nil {
-				s.policies.Store(tree.Project, manifest.Parse(tree.Project, data))
-			}
-		}
-	}
+	s.reloadPoliciesFromTree(tree)
 
 	release, lerr := s.acquireBranchWrite(project, branch)
 	if lerr != nil {

@@ -30,8 +30,8 @@ import (
 
 // execPut 是 put 动词的入口。
 func (s *Server) execPut(rest string, c Caller) (TermResult, error) {
-	if !c.canAutoLand() {
-		return TermResult{}, fmt.Errorf("credential lacks x capability (put lands into a time bucket chosen by the service; use `write <addr> -- <content>` to write a path you name yourself)")
+	if err := c.requireAutoLand("use `write <addr> -- <content>` to write a path you name yourself"); err != nil {
+		return TermResult{}, err
 	}
 
 	head, body, hasBody := cutPayload(rest)
@@ -108,10 +108,10 @@ func (s *Server) execPut(rest string, c Caller) (TermResult, error) {
 	}
 
 	if isWhere {
-		// 保留头部的目标路径（剥掉 @session 与 flag 后剩下的部分）。
+		// 保留头部的目标路径（剥掉 flag 后剩下的部分）。
 		var tgt []string
 		for _, tok := range strings.Fields(head) {
-			if strings.HasPrefix(tok, "@") {
+			if strings.HasPrefix(tok, "-") {
 				continue
 			}
 			tgt = append(tgt, tok)
@@ -131,25 +131,10 @@ func (s *Server) execPut(rest string, c Caller) (TermResult, error) {
 		}
 	}
 
-	// 头部里允许一个 @session，用来在面板里按会话分组。
-	session := ""
-	kept := make([]string, 0, 2)
-	for _, tok := range strings.Fields(head) {
-		// 以 @ 开头的词**就是**会话，不再用「不含 /」当判据：
-		// 那条判据把 `--session a/b` 的 `@a/b` 当成目标，于是会话被
-		// 静默改写成「分支 a + 路径 b」，写进别的分支且不报错。
-		// 目标里的 `@` 在词中间（proj@branch/path），不会撞上这里。
-		// 非法会话 id 由 sanitizeSession 报错，不改写。
-		if strings.HasPrefix(tok, "@") {
-			session = strings.TrimPrefix(tok, "@")
-			continue
-		}
-		kept = append(kept, tok)
-	}
-	target := strings.Join(kept, " ")
+	target := strings.TrimSpace(head)
 
 	if isRef {
-		return s.putRef(target, refAddr, session, c)
+		return s.putRef(target, refAddr, c)
 	}
 	if atRaw != "" {
 		at, perr := time.Parse(time.RFC3339Nano, atRaw)
@@ -162,12 +147,12 @@ func (s *Server) execPut(rest string, c Caller) (TermResult, error) {
 		// 转成本地时区再切片：轮次 id 与日期桶都是「当地几点」。
 		// 不转的后果：插件发 UTC（toISOString 默认就是 Z），
 		// 一条 11:30 的华东记忆会被切成 03:30，日期还可能跨天。
-		return s.putBodyAt(target, body, session, asPath, branchFlag, at.Local(), c)
+		return s.putBodyAt(target, body, asPath, branchFlag, at.Local(), c)
 	}
 	if asPath != "" {
 		return TermResult{}, errors.New("--as requires --at (a piece needs a round to live in)")
 	}
-	return s.putBody(target, body, session, branchFlag, c)
+	return s.putBody(target, body, branchFlag, c)
 }
 
 // execPutWhere 回答「一次无前缀 put 会落到哪里」，不写任何东西。
@@ -178,8 +163,8 @@ func (s *Server) execPut(rest string, c Caller) (TermResult, error) {
 //
 //	put --where [<tree>]
 func (s *Server) execPutWhere(target, branch string, c Caller) (TermResult, error) {
-	if !c.canAutoLand() {
-		return TermResult{}, fmt.Errorf("credential lacks x capability (put lands into a time bucket chosen by the service; use `write <addr> -- <content>` to write a path you name yourself)")
+	if err := c.requireAutoLand("use `write <addr> -- <content>` to write a path you name yourself"); err != nil {
+		return TermResult{}, err
 	}
 	spec := s.parsePutSpec(target, c)
 	if branch != "" {
@@ -238,7 +223,7 @@ type putSpec struct {
 // `put main.shared/x.md` 里的 main.shared 被当成分支名（如果 refs 里有）。
 // 三处匹配按顺序试，第一个命中算数。
 //
-// 猜的代价实测有两次：`--session a/b` 被解析成「分支 a + 路径 b」写进了
+// 猜的代价实测有两次：目标里的 `a/b` 被解析成「分支 a + 路径 b」写进了
 // 别的分支；`put daily` 到底是「写进 daily 项目」还是「写进当前分支的
 // daily/ 目录」取决于配置里有没有 daily 这个项目——同一个命令两种含义，
 // 而两种都不报错。
@@ -307,14 +292,14 @@ func (s *Server) parsePutSpec(target string, c Caller) putSpec {
 }
 
 // putBody 写入一条正文。
-func (s *Server) putBody(target, body, session, branch string, c Caller) (TermResult, error) {
-	return s.putBodyAt(target, body, session, "", branch, time.Time{}, c)
+func (s *Server) putBody(target, body, branch string, c Caller) (TermResult, error) {
+	return s.putBodyAt(target, body, "", branch, time.Time{}, c)
 }
 
 // putBodyAt 是带轮次坐标的写入：asPath 是轮次目录内的相对名，at 是这一轮的时间。
 //
 // asPath 为空时行为与 putBody 完全相同（一个独立切片，路径由服务端生成）。
-func (s *Server) putBodyAt(target, body, session, asPath, branch string, at time.Time, c Caller) (TermResult, error) {
+func (s *Server) putBodyAt(target, body, asPath, branch string, at time.Time, c Caller) (TermResult, error) {
 	pieces, isTable, terr := putPieceTable(body)
 	if terr != nil {
 		return TermResult{}, terr
@@ -327,9 +312,9 @@ func (s *Server) putBodyAt(target, body, session, asPath, branch string, at time
 		return TermResult{}, err
 	}
 	if isTable {
-		return s.putPieces(spec, pieces, session, at, c)
+		return s.putPieces(spec, pieces, at, c)
 	}
-	path, proj, br, newBranch, err := s.writePiece(spec, body, session, asPath, at, c)
+	path, proj, br, newBranch, err := s.writePiece(spec, body, asPath, at, c)
 	if err != nil {
 		return TermResult{}, err
 	}
@@ -412,11 +397,11 @@ func validPieceName(name string) error {
 	return nil
 }
 
-// putPieces 一次写多片，共用同一个落点、会话与轮次时间。
+// putPieces 一次写多片，共用同一个落点与轮次时间。
 //
 // 片按名字排序后写：两个调用方给同一张表，落盘顺序就一样，
 // 出问题时比对的是同一份东西。
-func (s *Server) putPieces(spec putSpec, pieces map[string]string, session string, at time.Time, c Caller) (TermResult, error) {
+func (s *Server) putPieces(spec putSpec, pieces map[string]string, at time.Time, c Caller) (TermResult, error) {
 	names := make([]string, 0, len(pieces))
 	for name := range pieces {
 		names = append(names, name)
@@ -427,7 +412,7 @@ func (s *Server) putPieces(spec putSpec, pieces map[string]string, session strin
 	proj, br := "", ""
 	newBranch := false
 	for _, name := range names {
-		path, p, b, nb, err := s.writePiece(spec, pieces[name], session, name, at, c)
+		path, p, b, nb, err := s.writePiece(spec, pieces[name], name, at, c)
 		if err != nil {
 			// 半成品必须说出来：已经写进去的那几片是真的，
 			// 报「失败」而不说写了什么，调用方会重试整轮。
@@ -455,7 +440,7 @@ func (s *Server) putSpecOf(target, branch string, c Caller) (putSpec, error) {
 // writePiece 写一片正文并等它真的落盘。返回绝对路径与它所在的分支。
 //
 // 只写、不渲染回复：多片写入时回复是**一条**，由 putResult 统一给。
-func (s *Server) writePiece(spec putSpec, body, session, asPath string, at time.Time, c Caller) (path, proj, branch string, newBranch bool, err error) {
+func (s *Server) writePiece(spec putSpec, body, asPath string, at time.Time, c Caller) (path, proj, branch string, newBranch bool, err error) {
 	// source 是审计标签：这条记忆从哪个设备/实例写进来。
 	// 它只是数据，不参与任何权限判定。
 	source := c.Identity
@@ -468,7 +453,7 @@ func (s *Server) writePiece(spec putSpec, body, session, asPath string, at time.
 		anchor = &roundAnchor{At: at, Name: asPath}
 	}
 
-	path, proj, branch, newBranch, err = s.writeNoteGitAt("", body, session, source, c, spec.Explicit, spec.TreePath, anchor)
+	path, proj, branch, newBranch, err = s.writeNoteGitAt("", body, source, c, spec.Explicit, spec.TreePath, anchor)
 	if err != nil {
 		return "", "", "", false, err
 	}
@@ -574,7 +559,7 @@ func (s *Server) putResult(spec putSpec, paths []string, proj, branch string, ne
 // 引用不复制正文：记忆只有一份，指针可以有很多条。
 // 但指针必须指向一份还活着的切片——悬空指针在 gc 之后就成了死链，
 // 而那时已经没人能解释它原本指向什么。
-func (s *Server) putRef(target, refAddr, session string, c Caller) (TermResult, error) {
+func (s *Server) putRef(target, refAddr string, c Caller) (TermResult, error) {
 	// 相对地址按 <tree> 解析，不按调用方的默认分支。
 	//
 	// 2026-12-10 狗粮实测：`ref BlackEggAI/zero@dogfood.0 <刚 put 出来的
@@ -607,7 +592,7 @@ func (s *Server) putRef(target, refAddr, session string, c Caller) (TermResult, 
 
 	body := fmt.Sprintf("ref: %s@%s/%s\n", srcProj, srcBranch, srcPath)
 	spec := s.parsePutSpec(target, c)
-	path, proj, branch, newBranch, err := s.writeNoteGit("", body, session, c.Identity, c, spec.Explicit, spec.TreePath)
+	path, proj, branch, newBranch, err := s.writeNoteGit("", body, c.Identity, c, spec.Explicit, spec.TreePath)
 	if err != nil {
 		return TermResult{}, err
 	}
@@ -1116,7 +1101,7 @@ func unknownFlag(rest string) (string, bool) {
 		if f == "--since" || f == "--until" || f == "--before" || f == "--after" || f == "--older-than" {
 			continue
 		}
-		if f == "--around" || f == "--session" || f == "--all" {
+		if f == "--around" || f == "--all" {
 			continue
 		}
 		return f, true
@@ -1246,26 +1231,18 @@ func (s *Server) execSince(rest string, c Caller) (TermResult, error) {
 	}, nil
 }
 
-// execRef 实现引用写入：`ref [<tree>] @<session> <addr>`。
+// execRef 实现引用写入：`ref [<tree>] <addr>`。
 //
 // 为什么它是独立动词而不是 `put --ref`：termcp 的 PayloadVar 要求 payload
 // 必须存在，而引用写入没有正文。一个 Op 声明不了「有正文」和「无正文」
 // 两种形态，硬塞在一起就只能放弃 PayloadVar——那等于放弃协议层对正文
 // 边界的强制。拆开之后 put 走 PayloadVar，ref 走位置参数，各归各的。
 func (s *Server) execRef(rest string, c Caller) (TermResult, error) {
-	if !c.canAutoLand() {
-		return TermResult{}, fmt.Errorf("credential lacks x capability (ref lands into a time bucket chosen by the service)")
+	if err := c.requireAutoLand("use `write <addr> -- <content>` to write a path you name yourself"); err != nil {
+		return TermResult{}, err
 	}
-	var session string
-	var positional []string
-	for _, tok := range splitWords(rest) {
-		if strings.HasPrefix(tok, "@") {
-			session = strings.TrimPrefix(tok, "@")
-			continue
-		}
-		positional = append(positional, tok)
-	}
-	// 最后一个非会话词是引用源，其余（若有）是落点树。
+	positional := splitWords(rest)
+	// 最后一个是引用源，其余（若有）是落点树。
 	//
 	// 顺序固定，不能用「含不含斜杠」去猜：地址与树路径都可能含斜杠，
 	// 猜错就把引用写进了错误的树。`ref <addr>`（缺省树）也由这条覆盖。
@@ -1274,7 +1251,7 @@ func (s *Server) execRef(rest string, c Caller) (TermResult, error) {
 	}
 	refAddr := positional[len(positional)-1]
 	tree := strings.Join(positional[:len(positional)-1], " ")
-	return s.putRef(tree, refAddr, session, c)
+	return s.putRef(tree, refAddr, c)
 }
 
 // putResultMany 把一次多片写入渲染成一条回复。

@@ -43,7 +43,6 @@ func nodeIdentity(cfg Config) string {
 func (s *Server) publishLocalWrite(project, branch, path string, c Caller) {
 	s.publishTreeChange(project, branch, path, "", "", EventOrigin{
 		Identity: c.Identity,
-		Session:  c.Session,
 		Endpoint: s.cfg.Endpoint,
 	})
 }

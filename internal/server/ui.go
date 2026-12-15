@@ -163,6 +163,26 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 //
 // 文件节点的 addr 必须是 <project>@<branch>:<path>：前端 openFile 直接用它，
 // 缺项目或分支时 read 只能靠「全仓库唯一同名」兜底，多项目同名就报歧义。
+// branchLabel 是（项目, 分支）在面板上的标签，同时也是可读地址的左半边
+// （右半边是 :<path>）。
+//
+// 为什么不能自己拼 `project + "@" + branch`：空挂载表的 ToVirtual 已经
+// 返回 project@branch，再拼一次就是 weft@main@main。那个名字既当节点名，
+// 又当 addr 前半段，于是面板里能看见树、点开文件全部 404——
+// 地址里的第二个 @ 被当成路径的一部分。
+//
+// 有挂载表时用虚拟名（chroot），空挂载表时就是 project@branch。两者都
+// 能被 resolveAddr 读回来，这是这里的唯一要求。
+func branchLabel(m *Mount, project, branch string) string {
+	if v := m.ToVirtual(project, branch, ""); v != "" {
+		return v
+	}
+	if branch == "" {
+		return project
+	}
+	return project + "@" + branch
+}
+
 func buildTreeLayer(branchLabel string, blocks []memory.Block, parent string) []map[string]any {
 	type entry struct {
 		isDir bool
@@ -276,11 +296,7 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, caller Caller)
 			if !s.allowed(caller, tr.Project, tr.Branch, configBitRead) {
 				continue
 			}
-			name := caller.Mount.ToVirtual(tr.Project, tr.Branch, "")
-			if name == "" {
-				name = tr.Project
-			}
-			label := name + "@" + tr.Branch
+			label := branchLabel(caller.Mount, tr.Project, tr.Branch)
 			for _, b := range tr.Blocks {
 				// 搜索结果也要能被点开：addr 用 read 唯一接受的形式。
 				list = append(list, map[string]any{
@@ -319,10 +335,6 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, caller Caller)
 			if !s.allowed(caller, tr.Project, tr.Branch, configBitRead) {
 				continue
 			}
-			name := caller.Mount.ToVirtual(tr.Project, tr.Branch, "")
-			if name == "" {
-				name = tr.Project
-			}
 			// 树是（项目, 分支）粒度的，但名字只用了项目名——于是一个有
 			// 五条分支的项目在面板上出现五次，每次内容不同，却完全看不出
 			// 哪棵是哪条分支。旧模型里 main.record 和 main 同时存在时，
@@ -331,7 +343,7 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, caller Caller)
 			// 根节点的名字带上分支。叶子节点的 addr 由 buildTreeLayer
 			// 拼成完整的 project@branch:path——这是 /api?action=read 能直接
 			// 接受的唯一形式，也是用户从树上点开文件时唯一正确的地址。
-			label := name + "@" + tr.Branch
+			label := branchLabel(caller.Mount, tr.Project, tr.Branch)
 			if wantBranch != "" && wantBranch != label {
 				continue
 			}
@@ -413,11 +425,7 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, caller Caller)
 		}
 		var out []map[string]any
 		for _, tr := range s.treeList() {
-			name := caller.Mount.ToVirtual(tr.Project, tr.Branch, "")
-			if name == "" {
-				name = tr.Project
-			}
-			label := name + "@" + tr.Branch
+			label := branchLabel(caller.Mount, tr.Project, tr.Branch)
 			if wantBranch != "" && label != wantBranch {
 				continue
 			}

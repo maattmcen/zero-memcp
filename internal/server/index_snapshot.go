@@ -14,7 +14,6 @@ import (
 
 	"github.com/open-mcp-ai/zero-memcp/internal/gitstore"
 	"github.com/open-mcp-ai/zero-memcp/internal/index"
-	"github.com/open-mcp-ai/zero-memcp/internal/manifest"
 	"github.com/open-mcp-ai/zero-memcp/internal/memory"
 )
 
@@ -378,13 +377,7 @@ func (s *Server) tryLoadIndexSnapshot(defaultBranch string) bool {
 	// SKILL.md 的策略必须从磁盘重新解析：它决定「谁能看见什么」，
 	// 而权限绝不能来自一份可能过期的快照。
 	for _, t := range trees {
-		for _, b := range t.Blocks {
-			if b.Path == "SKILL.md" || strings.HasSuffix(b.Path, "/SKILL.md") {
-				if body, rerr := s.readBlock(b); rerr == nil {
-					s.policies.Store(t.Project, manifest.Parse(t.Project, body))
-				}
-			}
-		}
+		s.reloadPoliciesFromTree(t)
 	}
 
 	s.publishTrees(trees, idx)

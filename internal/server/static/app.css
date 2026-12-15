@@ -3,8 +3,13 @@
     --muted:#8b949e; --accent:#58a6ff; --green:#3fb950; --gold:#d29922; --dim:#484f58;
   }
   *{box-sizing:border-box;margin:0;padding:0}
-  body{background:var(--bg);color:var(--text);font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",monospace;padding:14px}
-  .header{display:flex;align-items:baseline;justify-content:space-between;border-bottom:1px solid var(--border);padding-bottom:9px;margin-bottom:11px}
+  /* 整页不滚动：body 撑满视口，各页自己内部滚。
+     早先这里是 .layout{height:calc(100vh - 68px)}——68px 是手算的
+     「padding + header」，实测差几像素，于是整页永远有一条滚动条。 */
+  body{background:var(--bg);color:var(--text);font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",monospace;
+       padding:14px;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+  .header{display:flex;align-items:baseline;justify-content:space-between;border-bottom:1px solid var(--border);
+          padding-bottom:9px;margin-bottom:11px;flex:none}
   h1{font-size:15px;font-weight:600;color:#f0f6fc}
   .stats{color:var(--muted);font-size:12px}
   .header-right{display:flex;align-items:center;gap:9px}
@@ -53,10 +58,15 @@
            border-radius:4px;padding:3px;font-size:11px;cursor:pointer}
   .cal-act:hover{border-color:var(--accent)}
   .stats b{color:var(--green)}
-  .layout{display:grid;grid-template-columns:440px 1fr;gap:12px;height:calc(100vh - 68px)}
+  .layout{display:grid;grid-template-columns:440px 1fr;gap:12px;flex:1;min-height:0}
   .panel{background:var(--card);border:1px solid var(--border);border-radius:6px;display:flex;flex-direction:column;overflow:hidden}
+  /* grid item 的 min-height 默认是 auto，内容高了会撑破容器（整页又出现滚动条）。
+     只给 .layout 里的面板开这个口子：admin 页的普通面板要靠自动最小高度
+     撑开自己、让 .page 去滚。 */
+  .layout>.panel{min-height:0}
   .panel-head{padding:7px 11px;background:rgba(255,255,255,.02);border-bottom:1px solid var(--border);font-weight:600;font-size:12px}
-  .tree{flex:1;overflow:auto;padding:6px 0;font-family:ui-monospace,Menlo,monospace;font-size:12px}
+  /* 上下都要留白：贴边的最后一行看着像还有内容没滚出来。 */
+  .tree{flex:1;overflow:auto;padding:8px 0 16px;font-family:ui-monospace,Menlo,monospace;font-size:12px}
   .search-bar{display:flex;gap:6px;padding:7px 9px;border-bottom:1px solid var(--border);background:var(--bg)}
   .search-bar input{flex:1;background:var(--card);border:1px solid var(--border);color:#fff;padding:5px 9px;border-radius:4px;font-size:12px}
   .search-bar input:focus{outline:none;border-color:var(--accent)}
@@ -103,11 +113,11 @@
   .gate-box input:focus{outline:none;border-color:var(--accent)}
   .gate-box button{background:var(--accent);border:none;color:#0d1117;padding:7px 12px;border-radius:4px;font-size:12px;cursor:pointer;font-weight:600}
   .gate-err{color:#f85149;font-size:11px;min-height:15px}
-  .tabs{display:flex;gap:5px;margin-bottom:11px}
+  .tabs{display:flex;gap:5px;margin-bottom:11px;flex:none}
   .tab{padding:5px 12px;border:1px solid var(--border);border-radius:4px;cursor:pointer;font-size:12px;color:var(--muted);background:var(--card)}
   .tab.on{color:#f0f6fc;border-color:var(--accent);background:rgba(88,166,255,.12)}
   .page{display:none}
-  .page.on{display:block}
+  .page.on{display:flex;flex-direction:column;flex:1;min-height:0;overflow-y:auto}
   table{width:100%;border-collapse:collapse;font-size:12px}
   th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--border);vertical-align:top}
   th{color:var(--muted);font-weight:600;font-size:11px}
@@ -125,7 +135,7 @@
 /* -- settings page ------------------------------------------ */
 /* 单栏居中。不用 .layout：那是文件页的「树 + 内容」两栏网格，
    设置页只有一栏，套进去会左边挤一条、右边全空。 */
-.set-wrap{max-width:900px;margin:0 auto;padding:12px;height:calc(100vh - 68px);overflow-y:auto}
+.set-wrap{max-width:900px;margin:0 auto;padding:12px;width:100%;flex:1;min-height:0;overflow-y:auto}
 
 .set-status{display:flex;flex-direction:column;gap:7px;padding:11px 13px}
 .set-st{display:flex;align-items:baseline;gap:9px;font-size:12.5px;line-height:1.5}

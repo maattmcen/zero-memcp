@@ -17,7 +17,7 @@ func memTool() mcp.Tool {
 			"  read <addr> [<addr>...] [--around N]  read full text; a turn's directory gives the whole turn\n"+
 			"  grep [-i] [-c|-l] <regex> --in A,B  find a literal in the given entries (-i ignore case, -c count matching lines, -l files only); get the addresses from recall\n"+
 			"  put [<tree>] $TEXT       append an entry (queued in the dirty layer; commit folds it into history)\n"+
-			"  put <tree> --session <id> --at <RFC3339> --as q.md $TEXT   write one piece of a turn (a.md, t/001.md, …)\n"+
+			"  put <tree> --at <RFC3339> --as q.md $TEXT   write one piece of a turn (a.md, t/001.md, …)\n"+
 			"  ref <tree> <addr>        append a reference to existing memory without copying its content\n"+
 			"  log [N] [--scope T]      recent turns (default 5)\n"+
 			"  ls [date] [--since D --until D]  list entries for a day or a range\n"+

@@ -23,7 +23,7 @@ import (
 // 位置参数、`diff a -> b`、`remote-key put <n> -- $KEY`）。适配 termcp 之后
 // 对外的写法本身就是它认得的形态，这些转换全部删除：
 //
-//	put [<tree>] [--session S] $TEXT   正文只能是一个引用（PayloadVar 强制）
+//	put [<tree>] $TEXT                 正文只能是一个引用（PayloadVar 强制）
 //	ref <tree> <addr>                  引用写入是独立动词，不再借 put --ref
 //	diff/cp/mv a --to b                `->` 在 shell 语法里是重定向符
 //	remote-key put --name <n> $KEY     位置参数与引用不能同 payload

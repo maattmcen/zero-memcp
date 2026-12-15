@@ -13,10 +13,9 @@ func TestReadRoundDirReturnsWholeRound(t *testing.T) {
 	s, _ := newTestServer(t, "")
 	c := Caller{User: "zero", Root: true}
 	at := "2026-11-11T11:30:32.322562+08:00"
-	sid := "8f2a1c04-1111-2222-3333-444455556666"
 
 	put := func(as, body string) string {
-		res, err := s.execTermVars("put daily@main --session "+sid+" --at "+at+" --as "+as+" $TEXT",
+		res, err := s.execTermVars("put daily@main --at "+at+" --as "+as+" $TEXT",
 			map[string]string{"TEXT": body}, nil, Viewer{}, c)
 		if err != nil {
 			t.Fatalf("put %s: %v", as, err)
@@ -37,7 +36,7 @@ func TestReadRoundDirReturnsWholeRound(t *testing.T) {
 	var roundAddr string
 	for _, p := range pieces {
 		addr := put(p.as, p.body)
-		// put 现在返回自带分支的地址（daily@main:sessions/…），
+		// put 返回自带分支的地址（daily@main:<树>/…），
 		// 直接去掉片名就是轮次目录，不用再手工补 @main。
 		roundAddr = strings.TrimSuffix(addr, "/"+p.as)
 	}
@@ -58,10 +57,6 @@ func TestReadRoundDirReturnsWholeRound(t *testing.T) {
 	if strings.Index(got.Text, "第一片推理。") > strings.Index(got.Text, "第二片推理。") {
 		t.Errorf("思维链片序颠倒\n%s", got.Text)
 	}
-	// 出处只出现一次，来自目录级 src.md/ses.md。
-	if n := strings.Count(got.Text, sid); n != 1 {
-		t.Errorf("session 应恰好出现一次，实际 %d 次\n%s", n, got.Text)
-	}
 }
 
 // 具体文件地址仍然只给那一个文件——精确取某一片是正当需求。
@@ -76,7 +71,7 @@ func TestReadRoundPieceStaysSingle(t *testing.T) {
 		{"a.md", "答：乙"},
 		{"t/000.md", "推理丙"},
 	} {
-		res, err := s.execTermVars("put daily@main --session sess-test --at "+at+" --as "+p.as+" $TEXT",
+		res, err := s.execTermVars("put daily@main --at "+at+" --as "+p.as+" $TEXT",
 			map[string]string{"TEXT": p.body}, nil, Viewer{}, c)
 		if err != nil {
 			t.Fatalf("put %s: %v", p.as, err)
@@ -104,7 +99,7 @@ func TestRoundProvenanceIsPerRoundNotPerPiece(t *testing.T) {
 	at := "2026-11-11T11:30:32.322562+08:00"
 
 	for _, as := range []string{"q.md", "a.md", "t/000.md", "t/001.md"} {
-		if _, err := s.execTermVars("put daily@main --session sess-abc --at "+at+" --as "+as+" $TEXT",
+		if _, err := s.execTermVars("put daily@main --at "+at+" --as "+as+" $TEXT",
 			map[string]string{"TEXT": "x-" + as}, nil, Viewer{}, c); err != nil {
 			t.Fatalf("put %s: %v", as, err)
 		}
@@ -134,20 +129,20 @@ func TestRoundProvenanceIsPerRoundNotPerPiece(t *testing.T) {
 	if len(metas) != 0 {
 		t.Errorf("轮次部件不该写 .meta，实际 %v", metas)
 	}
-	// src.md 一轮一份；ses.md 已经不存在——会话 id 移进了路径层级
-	// （`<日期>/<槽>/<session>/<轮次id>/`），不再需要侧挂文件。
+	// src.md 一轮一份；ses.md 已经不存在——服务端不记会话，会话是调用方的簿记。
 	if len(srcs) != 1 || len(sess) != 0 {
 		t.Errorf("出处应一轮一份且没有 ses.md：src=%v ses=%v", srcs, sess)
 	}
-	// 会话必须在路径段里，而不是文件里。
-	foundSession := false
+	// 一轮的四个部件必须同目录：轮次 id 由 --at 决定，部件由 --as 决定。
+	dirs := map[string]bool{}
 	for _, e := range entries {
-		if strings.HasSuffix(e.Path, "/q.md") && pathHasSegment(e.Path, "sess-abc") {
-			foundSession = true
+		if strings.HasSuffix(e.Path, "/q.md") || strings.HasSuffix(e.Path, "/a.md") ||
+			strings.HasSuffix(e.Path, "/t/000.md") || strings.HasSuffix(e.Path, "/t/001.md") {
+			dirs[roundDirOf(e.Path)] = true
 		}
 	}
-	if !foundSession {
-		t.Errorf("会话 sess-abc 应作为路径段出现，实际 %v", paths)
+	if len(dirs) != 1 {
+		t.Errorf("一轮的部件必须同目录，实际 %v\n%v", dirs, paths)
 	}
 }
 

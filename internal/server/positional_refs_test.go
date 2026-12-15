@@ -31,11 +31,11 @@ func TestPositionalWordsTakeReferences(t *testing.T) {
 
 	// 一轮 = 逐片 put，同一个 --session + 同一个 --at。
 	const at = "2026-12-11T22:00:00.000000+08:00"
-	qout, err := s.ExecLineVars(ctx, "put daily --session sess-pos --at "+at+" --as q.md $1", nil, []string{"位置词这一轮"})
+	qout, err := s.ExecLineVars(ctx, "put daily  --at "+at+" --as q.md $1", nil, []string{"位置词这一轮"})
 	if err != nil {
 		t.Fatalf("put q.md 失败: %v", err)
 	}
-	if _, err := s.ExecLineVars(ctx, "put daily --session sess-pos --at "+at+" --as a.md $1", nil, []string{"带链的问答"}); err != nil {
+	if _, err := s.ExecLineVars(ctx, "put daily  --at "+at+" --as a.md $1", nil, []string{"带链的问答"}); err != nil {
 		t.Fatalf("put a.md 失败: %v", err)
 	}
 	qAddr := strings.Trim(strings.Fields(strings.TrimPrefix(strings.TrimSpace(qout), "ok "))[0], "(),")

@@ -54,7 +54,6 @@ type noteFrontmatter struct {
 	Source   string
 	Endpoint string
 	Created  string
-	Session  string
 	// 内容自己声明的字段（内层 frontmatter）
 	Layer        string
 	At           string
@@ -127,8 +126,6 @@ func splitFrontmatter(content string) (fm noteFrontmatter, body string, ok bool)
 				fm.Endpoint = firstNonEmpty(fm.Endpoint, v)
 			case "created":
 				fm.Created = firstNonEmpty(fm.Created, v)
-			case "session":
-				fm.Session = firstNonEmpty(fm.Session, v)
 			case "layer":
 				fm.Layer = firstNonEmpty(fm.Layer, v)
 			case "at":
@@ -175,9 +172,6 @@ func provenanceLine(fm noteFrontmatter) string {
 	}
 	if fm.Created != "" {
 		parts = append(parts, "created="+fm.Created)
-	}
-	if fm.Session != "" {
-		parts = append(parts, "session="+fm.Session)
 	}
 	if fm.Layer != "" {
 		parts = append(parts, "layer="+fm.Layer)
@@ -266,6 +260,15 @@ func dateOf(ts string) string {
 // 把它算进去。
 func provSidecar(path string) bool {
 	return provFolderSidecar(path)
+}
+
+// isProvenance 报告这条路径是出处侧挂（轮次目录的 src.md 或任何 *.meta），
+// 它本身不是一条记忆，不该进任何计数或「最近有什么」的判定。
+//
+// 两半判据（文件夹级侧挂 + .meta）散落在三处，写漏一处就让状态文件
+// 混进记忆计数里。所以只留一份。
+func isProvenance(path string) bool {
+	return provSidecar(path) || strings.HasSuffix(path, ".meta")
 }
 
 // provFor 读出与正文同目录的出处。

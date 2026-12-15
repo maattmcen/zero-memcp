@@ -34,40 +34,11 @@ type roundAnchor struct {
 	Name string // 轮次目录内的相对名，如 q.md / a.md / t/001.md
 }
 
-func (s *Server) writeNoteGit(kind, text, session, source string, c Caller, explicit, treePrefix string) (addr, project, branch string, newBranch bool, err error) {
-	return s.writeNoteGitAt(kind, text, session, source, c, explicit, treePrefix, nil)
+func (s *Server) writeNoteGit(kind, text, source string, c Caller, explicit, treePrefix string) (addr, project, branch string, newBranch bool, err error) {
+	return s.writeNoteGitAt(kind, text, source, c, explicit, treePrefix, nil)
 }
 
-// sanitizeSession 检查会话 id 能不能当一个路径段。
-//
-// 只检查，不改写。曾经的写法是把非法字节按 %XX 编码、超长截断加哈希——
-// 那会让路径里出现调用方根本没给过的字符：写的是 `sub:01a1…`，
-// 落到的目录叫 `sub%3A01a1…`，于是「我写的是哪条会话」和「它落在哪」
-// 变成两件事，排查时只能猜。
-//
-// 会话 id 由客户端生成（dsh 给的是 UUID），它自己能保证格式。
-// 给不出合法 id 就是调用方的错，报错比静默改写强。
-// 96 字节的上限是 Windows 260 字符路径预算里留给会话段的那一份。
-func sanitizeSession(session string) (string, error) {
-	session = strings.TrimSpace(session)
-	if session == "" {
-		return "", nil
-	}
-	if len(session) > 96 {
-		return "", fmt.Errorf("session id is %d bytes, longer than the 96-byte path segment limit", len(session))
-	}
-	for i := 0; i < len(session); i++ {
-		c := session[i]
-		switch {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '.', c == '_', c == '-':
-		default:
-			return "", fmt.Errorf("session id %q contains %q, which cannot be a path segment (allowed: letters, digits, '.', '_', '-')", session, string(c))
-		}
-	}
-	return session, nil
-}
-
-func (s *Server) writeNoteGitAt(kind, text, session, source string, c Caller, explicit, treePrefix string, anchor *roundAnchor) (addr, project, branch string, newBranch bool, err error) {
+func (s *Server) writeNoteGitAt(kind, text, source string, c Caller, explicit, treePrefix string, anchor *roundAnchor) (addr, project, branch string, newBranch bool, err error) {
 	kind = strings.ToLower(strings.TrimSpace(kind))
 	// 空 kind 表示「由落点决定」：put 不再要求调用方先给自己分类。
 	implicitKind := kind == ""
@@ -187,83 +158,32 @@ func (s *Server) writeNoteGitAt(kind, text, session, source string, c Caller, ex
 		// 绝不产生越界槽号（那会让路径随时间倒退）。
 		slot = maxSlot
 	}
-	// 会话写进独立的顶层命名空间：
-	// `sessions/<session>/<日期>/<槽>/<轮次id>/<文件>`。
+	// 机器写入只有一种形状：
 	//
-	// # 为什么不再用 ses.md 侧挂文件
+	//	<树名>/<日期>/<槽>/<轮次id>/{q.md,a.md,t/001.md,…}
 	//
-	// 早先会话 id 写在轮次目录的 ses.md 里（内容寻址，git 天然去重）。
-	// 这个设计的代价实测是致命的：`log --session <id>` 得先建一张全量
-	// path->hash 表才知道哪一轮属于哪条会话，而 main.chat 的 96,072 条
-	// 路径要 **38.6 秒**（逐层解压 tree 对象），加逐轮判定共 43–72 秒。
-	// 会话 id 又不在索引里（进了会污染检索），也不完整出现在内存树里
-	// （refreshPath 只更新被写的那个文件，实测 main.chat 的 ses.md 数量
-	// 为 0、dogfood.0 有 20 多轮却只有 1 个）。
+	// 树名由调用方点名（role 里的 land，或 put 的位置参数）；没人点名就是
+	// 分支根。服务端**不知道「会话」是什么**——它只知道时间桶。
 	//
-	// 写进路径之后三件事同时解决：查询变成前缀定位 O(命中)、写入不再多
-	// 一个文件、路径即事实不可能出现「20 轮只有 1 个 ses.md」。
+	// 旧版在这里写死了 `sessions/<会话id>/…`，把「这一轮属于哪条对话」
+	// 这个调用方的概念编进了服务端的路径布局。代价是：换一个落点名字
+	// （recordScope 写 `proj@branch:sessions_tmp`）就落不进去，而调用方
+	// 从返回的 ok 里看不出这件事。会话是调用方的簿记，不是存储的形状。
 	//
-	// # 为什么单独开 sessions/ 顶层
-	//
-	// `record/`、`thought/` 装的是**非会话**内容（实测 main.chat 里
-	// thought 67,504 条、record 24,473 条），它们的路径保持原样不动。
-	// 会话单独一层，两件事互不干扰：`ls sessions/` 是「有哪些会话」，
-	// `ls record/` 还是「最近记了什么」。
-	//
-	// # 为什么会话目录下直接就是时间桶（不再夹一层 record/）
-	//
-	// 会话目录里的东西**本来就只有一种**：这一轮的存档。再夹一层
-	// `record/` 是把「记录的种类」说第二遍，而它带不来任何区分度——
-	// 实测 main.chat 的 35,993 条会话路径下 100% 都在 record/ 里。
-	// 更早的版本把层名留在里面是为了 `...@branch:record` 这类带路径的
-	// scope，但仓库里一个都没配（grep 过全部 toml/json/yml）：persona
-	// 用的都是不带路径的 scope。所以这一层是为一个不存在的用法付代价。
-	//
-	// 非轮次的会话内容（配不上轮次的思维链等）仍留在 thought/ 下：
-	// 它们确实不是「某一轮」，需要与时间桶区分开。
-	//
-	// 轮次目录名本身没变，所以 isRoundDirName / roundDirOf 都不用改。
+	// 没有第二种形状。按内容分桶（qa/thought/msg/ref/doc + node/blob +
+	// node/chain）那套已经删掉：同一份记忆只能有一个地址。
+	// 也没有裸落的 <日期>/<槽>/<stamp>.md——机器写的东西一定属于某一轮。
 	stampPath := now.Format("2006-01-02") + "/" + fmt.Sprintf("%03d", slot) + "/" + stamp
 	var path string
-	// 新布局：<桶>/<日期>/<槽>/<内容 id>.md，出处搬家到 node/blob。
-	//
-	// 只在「调用方没指定路径、不是轮次部件」时生效：
-	// 指定了路径（`put ...:notes/x.md`、`put --as`）就是指定了位置，
-	// 子树挂载（凭证挂到 record 这种）是一块独立的地址空间——
-	// 往里写桶名会写到凭证自己的挂载范围之外，那是越权。
-	//
-	// 为什么不把这几条也归到桶里：那会把「我让你写到这里」变成
-	// 「我猜你要写到这里」，而错位的写入比报错难查得多。
-	// 有且只有一种机器落盘形状：
-	//
-	//	sessions/<会话id>/<日期>/<槽>/<轮次id>/{q.md,a.md,t/001.md,…}
-	//
-	// 没有第二种。按内容分桶（qa/thought/msg/ref/doc + node/blob + node/chain）
-	// 那套已经删掉：同一份记忆只能有一个地址，两个地址就是两个都不对。
-	// 也没有裸落的 <日期>/<槽>/<stamp>.md——机器写的东西一定属于某一轮，
-	// 一定在某条会话下面。
-	sess, serr := sanitizeSession(session)
-	if serr != nil {
-		return "", "", "", false, serr
-	}
+	treePrefix = strings.Trim(treePrefix, "/")
+	path = stampPath
 	if anchor != nil && anchor.Name != "" {
-		// 轮次部件：必须有会话。给不出就报错，不造占位符——
-		// `sessions/_/…` 不是任何一条会话，它只是把「这条数据没有会话」
-		// 这个缺陷藏进一个看起来正常的目录名里。
-		//
-		// 相对名接在**时间戳之后**：`sessions/<会话>/<日期>/<槽>/<轮次id>/q.md`。
-		// 位置不能反过来：轮次目录必须是第一层间隔，否则一个目录里装的
-		// 是「所有日期的 q.md」，而不是「这一轮的所有文件」。
-		if sess == "" {
-			return "", "", "", false, fmt.Errorf("a round piece (--as %s) needs --session: every round belongs to a session", anchor.Name)
-		}
-		path = "sessions/" + sess + "/" + stampPath + "/" + strings.Trim(anchor.Name, "/")
-	} else if sess != "" {
-		// 不带 --as 的一整轮：同样在会话下面。
-		path = "sessions/" + sess + "/" + stampPath
-	} else if treePrefix = strings.Trim(treePrefix, "/"); treePrefix != "" {
-		// 随笔/文档：树名由调用方点名（me/、law/、notes/…），服务端不替它猜。
-		//
+		// 轮次部件：相对名接在**时间戳之后**，让轮次目录是第一层隔间。
+		// 反过来（`<树名>/q.md/<日期>/…`）会让一个目录里装的是「所有日期的
+		// q.md」，而不是「这一轮的所有文件」。
+		path += "/" + strings.Trim(anchor.Name, "/")
+	}
+	if treePrefix != "" {
 		// 树名不能已经带着日期：`record/2026-12-05` 是「树名 + 日期」
 		// 两种写法混在一起——无条件拼日期会变成
 		// `record/2026-12-05/2026-12-05/…`（同一层意思说两遍），
@@ -273,12 +193,8 @@ func (s *Server) writeNoteGitAt(kind, text, session, source string, c Caller, ex
 			return "", "", "", false, fmt.Errorf("tree path %q ends with a date: give the tree name only (%q), the date comes from the write time",
 				treePrefix, strings.TrimSuffix(treePrefix, "/"+pathBase(treePrefix)))
 		}
-		path = treePrefix + "/" + stampPath
-	} else {
-		// 不带树名的裸写：前缀为空，形状不变。
-		path = stampPath
+		path = treePrefix + "/" + path
 	}
-
 	// 进程内判重：同一段正文刚刚已经写过，就别再写第二个路径了。
 	//
 	// 这不是为了省存储——正文重复存不了，git 自己会认（见上面裸正文的注释）。
