@@ -7,6 +7,7 @@ require (
 	github.com/yalue/onnxruntime_go v1.38.0
 	golang.org/x/crypto v0.58.0
 	golang.org/x/sys v0.49.0
+	golang.org/x/term v0.47.0
 )
 
 require mvdan.cc/sh/v3 v3.11.0 // indirect

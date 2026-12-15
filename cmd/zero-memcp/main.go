@@ -58,6 +58,8 @@ func main() {
 		case "daemon":
 			runDaemon(args[1:])
 			return
+		case "passwd":
+			os.Exit(runPasswd(args[1:]))
 		}
 	}
 	os.Exit(runServe(args))
@@ -78,6 +80,10 @@ Run it in the background:
   zero-memcp daemon start  [-config FILE]   detach and write <data>/daemon.pid
   zero-memcp daemon status                  pid alive? /health reachable?
   zero-memcp daemon stop                    SIGTERM the detached instance
+
+Forgot the WebUI password:
+  zero-memcp passwd -config FILE            reset it (reads from the terminal)
+  zero-memcp passwd -data DIR               same, when you have no config file
 
   On first start it generates the signing key (system/jwt.key) and an initial
   WebUI password. The password is printed once to stderr and must be changed
