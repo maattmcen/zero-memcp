@@ -30,8 +30,8 @@ import (
 
 // execPut 是 put 动词的入口。
 func (s *Server) execPut(rest string, c Caller) (TermResult, error) {
-	if !c.canWrite() {
-		return TermResult{}, fmt.Errorf("credential lacks w capability")
+	if !c.canAutoLand() {
+		return TermResult{}, fmt.Errorf("credential lacks x capability (put lands into a time bucket chosen by the service; use `write <addr> -- <content>` to write a path you name yourself)")
 	}
 
 	head, body, hasBody := cutPayload(rest)
@@ -178,8 +178,8 @@ func (s *Server) execPut(rest string, c Caller) (TermResult, error) {
 //
 //	put --where [<tree>]
 func (s *Server) execPutWhere(target, branch string, c Caller) (TermResult, error) {
-	if !c.canWrite() {
-		return TermResult{}, fmt.Errorf("credential lacks w capability")
+	if !c.canAutoLand() {
+		return TermResult{}, fmt.Errorf("credential lacks x capability (put lands into a time bucket chosen by the service; use `write <addr> -- <content>` to write a path you name yourself)")
 	}
 	spec := s.parsePutSpec(target, c)
 	if branch != "" {
@@ -1253,8 +1253,8 @@ func (s *Server) execSince(rest string, c Caller) (TermResult, error) {
 // 两种形态，硬塞在一起就只能放弃 PayloadVar——那等于放弃协议层对正文
 // 边界的强制。拆开之后 put 走 PayloadVar，ref 走位置参数，各归各的。
 func (s *Server) execRef(rest string, c Caller) (TermResult, error) {
-	if !c.canWrite() {
-		return TermResult{}, fmt.Errorf("credential lacks w capability")
+	if !c.canAutoLand() {
+		return TermResult{}, fmt.Errorf("credential lacks x capability (ref lands into a time bucket chosen by the service)")
 	}
 	var session string
 	var positional []string

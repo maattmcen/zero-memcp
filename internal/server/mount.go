@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/open-mcp-ai/zero-memcp/internal/auth"
-	"github.com/open-mcp-ai/zero-memcp/internal/gitstore"
 	"github.com/open-mcp-ai/zero-memcp/internal/memory"
 )
 
@@ -24,8 +23,6 @@ import (
 // 这就是「同时读写不同分支」的实现——分支不是全局状态，是挂载项的属性。
 type Mount struct {
 	entries []mountEntry
-	// defaultBranch 用来补全没有写 branch 的挂载项。
-	defaultBranch string
 }
 
 type mountEntry struct {
@@ -45,15 +42,20 @@ type mountEntry struct {
 	root string
 }
 
-// NewMount 从声明构建。defaultBranch 用于补全省略的 branch。
-func NewMount(points []auth.MountPoint, defaultBranch string) *Mount {
+// NewMount 从声明构建。
+//
+// 挂载项必须写明分支：`proj@branch` 或 `proj@*`。空分支是错误，不是
+// 「随便来一条」。
+//
+// 曾经这里把空分支填成全局常量 "zero"，于是「我的项目」变成「一条叫
+// zero 的分支」——weft 迁移后只有 main，一张没写分支的凭证就读不到
+// 自己写的东西，而且没有任何地方报错。把它改成 "*"（所有分支）也不对：
+// 那是在替用户放宽权限。两者都是在猜。猜不出来就报错，让写的人说清楚。
+func NewMount(points []auth.MountPoint) (*Mount, error) {
 	if len(points) == 0 {
-		return nil
+		return nil, nil
 	}
-	if defaultBranch == "" {
-		defaultBranch = gitstore.DefaultBranch
-	}
-	m := &Mount{defaultBranch: defaultBranch}
+	m := &Mount{}
 	for _, p := range points {
 		proj := strings.Trim(strings.TrimSpace(p.Project), "/")
 		if proj == "" {
@@ -61,7 +63,9 @@ func NewMount(points []auth.MountPoint, defaultBranch string) *Mount {
 		}
 		br := strings.TrimSpace(p.Branch)
 		if br == "" {
-			br = defaultBranch
+			return nil, fmt.Errorf(
+				"mount point for project %q does not name a branch; write it as %s@<branch> (or %s@* for every branch)",
+				proj, proj, proj)
 		}
 		m.entries = append(m.entries, mountEntry{
 			project: proj,
@@ -72,13 +76,13 @@ func NewMount(points []auth.MountPoint, defaultBranch string) *Mount {
 		})
 	}
 	if len(m.entries) == 0 {
-		return nil
+		return nil, nil
 	}
 	// 最长虚拟路径优先："/shared" 必须排在 "/" 之前
 	sort.Slice(m.entries, func(i, j int) bool {
 		return len(m.entries[i].virtual) > len(m.entries[j].virtual)
 	})
-	return m
+	return m, nil
 }
 
 func normalizeVirtual(v string) string {
@@ -92,14 +96,6 @@ func normalizeVirtual(v string) string {
 
 // Empty 报告这张表是不是全命名空间。
 func (m *Mount) Empty() bool { return m == nil || len(m.entries) == 0 }
-
-// DefaultBranch 返回补全用的默认分支。
-func (m *Mount) DefaultBranch() string {
-	if m == nil || m.defaultBranch == "" {
-		return gitstore.DefaultBranch
-	}
-	return m.defaultBranch
-}
 
 // WritableBranch 返回这张表里对 project 明确可写的第一个分支。
 //
@@ -162,9 +158,7 @@ func (m *Mount) Lookup(project, branch string) (mountEntry, bool) {
 	if m.Empty() {
 		return mountEntry{}, true // 全命名空间
 	}
-	if branch == "" {
-		branch = m.defaultBranch
-	}
+
 	// 先找精确匹配，再找通配。
 	//
 	// 为什么需要通配：根身份要「所有项目的所有分支」，逐个写死分支名
@@ -196,9 +190,7 @@ func (m *Mount) LookupPath(project, branch, path string) (mountEntry, bool) {
 	if m.Empty() {
 		return mountEntry{}, true
 	}
-	if branch == "" {
-		branch = m.defaultBranch
-	}
+
 	path = strings.Trim(path, "/")
 
 	var best mountEntry
@@ -239,9 +231,7 @@ func (m *Mount) BranchWide(project, branch string) bool {
 	if m.Empty() {
 		return true
 	}
-	if branch == "" {
-		branch = m.defaultBranch
-	}
+
 	for _, e := range m.entries {
 		if e.project != project {
 			continue
@@ -261,9 +251,7 @@ func (m *Mount) rootOf(project, branch string) string {
 	if m.Empty() {
 		return ""
 	}
-	if branch == "" {
-		branch = m.defaultBranch
-	}
+
 	best := ""
 	for _, e := range m.entries {
 		if e.project != project {
@@ -340,8 +328,11 @@ func (m *Mount) Projects() []string {
 // 权限不过去的地方仍然是拒——这里只改**怎么写出来**，不改谁能看见。
 func (m *Mount) ToVirtual(project, branch, path string) string {
 	if m.Empty() {
-		// 默认分支（以及空 branch）保持不写，地址与以前一样短。
-		if branch == "" || branch == m.DefaultBranch() {
+		// 空 branch 不写（本来就没有分支可说）；有分支就写出来。
+		//
+		// 以前这里把「等于默认分支」也省略掉，于是同一个地址在不同
+		// 配置下指向不同分支——看起来短，代价是读回来时得再猜一次。
+		if branch == "" {
 			if path == "" {
 				return project
 			}
@@ -360,7 +351,7 @@ func (m *Mount) ToVirtual(project, branch, path string) string {
 		// "*" 是「这个项目的所有分支」。不认它会让根身份
 		// 在挂载表里看得见、在虚拟化时又看不见——
 		// 表现为 /identity 返回 0 块，而 health 明明数出 9 块。
-		if e.branch != branch && e.branch != "*" && !(e.branch == m.defaultBranch && branch == "") {
+		if e.branch != branch && e.branch != "*" {
 			continue
 		}
 		// 路径收窄：root 子树外的内容在这张凭证眼里不存在。
@@ -426,7 +417,12 @@ func (m *Mount) ToReal(virtAddr string) (project, branch, path string, err error
 		v := strings.TrimPrefix(e.virtual, "/")
 		br := e.branch
 		if br == "*" {
-			br = m.defaultBranch
+			// 这条挂载项没限定分支，而虚拟地址里也不带分支——
+			// 真实分支无从确定。以前这里填全局常量，于是「写到我的
+			// 项目」变成了「写到一条叫 zero 的分支」。
+			return "", "", "", fmt.Errorf(
+				"mount point %q does not name a branch; resolve it before translating %q (use proj@branch:path)",
+				e.virtual, virtAddr)
 		}
 		if v == "" {
 			// "/" 是根：任何不属于更具体挂载点的路径都归它

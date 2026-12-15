@@ -14,6 +14,7 @@ func TestPutTreePrefixAndRef(t *testing.T) {
 	cfg := `
 [server]
 data = "` + filepath.ToSlash(dataDir) + `"
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -43,7 +44,7 @@ mode  = "rwx------"
 	if err != nil {
 		t.Fatalf("put team/chat 失败: %v", err)
 	}
-	if !strings.Contains(out, "ok daily/team/chat/") {
+	if !strings.Contains(out, "ok daily@zero:team/chat/") {
 		t.Fatalf("切片应落在 daily/team/chat/ 下，实际: %s", out)
 	}
 	slicePath := firstToken(strings.TrimPrefix(out, "ok "))
@@ -62,7 +63,7 @@ mode  = "rwx------"
 	if err != nil {
 		t.Fatalf("put --ref 失败: %v", err)
 	}
-	if !strings.Contains(refOut, "ok daily/thoughts/review/") {
+	if !strings.Contains(refOut, "ok daily@zero:thoughts/review/") {
 		t.Fatalf("引用切片应落在 daily/thoughts/review/ 下，实际: %s", refOut)
 	}
 
@@ -89,6 +90,7 @@ func TestSinceTreeDelta(t *testing.T) {
 	cfg := `
 [server]
 data = "` + filepath.ToSlash(dataDir) + `"
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -165,6 +167,7 @@ func TestPutDoesNotTriggerExternalReload(t *testing.T) {
 	cfg := `
 [server]
 data = "` + filepath.ToSlash(dataDir) + `"
+default_branch = "zero"
 
 [[user]]
 name = "zero"

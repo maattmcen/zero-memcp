@@ -45,7 +45,7 @@ func TestSRecallLayerSplitKeepsRecordVisible(t *testing.T) {
 	recAddr := strings.TrimPrefix(strings.TrimSpace(recOut), "ok ")
 	recAddr = strings.Fields(recAddr)[0]
 	// 时间挪到 12 天前：这是真实场景里那条记录的位置。
-	recID := strings.Replace(recAddr, "blackegg/daily/", "blackegg/daily@zero/", 1)
+	recID := recAddr
 	srv.idxNow().AddWithTime(recID,
 		"海马体解决「装回来还记得」，我们解决「换手机、换客户端、重装之后还是同一个人」。",
 		time.Now().Add(-12*24*time.Hour).Unix())
@@ -54,7 +54,12 @@ func TestSRecallLayerSplitKeepsRecordVisible(t *testing.T) {
 	if err != nil {
 		t.Fatalf("srecall: %v", err)
 	}
-	if !strings.Contains(out, "/record/") {
+	// 分层现在是显式配置的（见 srecallLayeredServer），不再有内置的
+	// 「main 单独一榜」。这条测试验的是「分层不让窄层被宽层淹掉」，
+	// 所以它必须自己声明窄层是哪一层。
+	// 地址形如 blackegg/daily@zero:record/…，所以判层要看 "record/"，
+	// 不是 "/record/"（分支与路径之间是冒号，不是斜杠）。
+	if !strings.Contains(out, "record/") {
 		t.Fatalf("十二天前的 record 被 thought 挤出了结果，Issue #13 复发：\n%s", out)
 	}
 }
@@ -86,7 +91,7 @@ func TestSRecallLayerSplitStillRespectsCoverage(t *testing.T) {
 	}
 	// 覆盖率门槛是 0.5，只命中 1/2 恰好达标，所以这里不断言"必须没有"，
 	// 只断言强命中的那条一定在——分层不能把强命中挤掉。
-	if !strings.Contains(out, "/thought/") {
+	if !strings.Contains(out, "thought/") {
 		t.Fatalf("强命中的 thought 不该被分层挤掉：\n%s", out)
 	}
 }

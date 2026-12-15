@@ -21,6 +21,7 @@ func TestIssue9GrepShowsFilenameOnACLBranchAndSupportsFilesOnly(t *testing.T) {
 	cfg := `
 [server]
 data = "__DATA__"
+default_branch = "zero"
 
 [index]
 enabled = true

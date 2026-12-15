@@ -64,7 +64,7 @@ func TestACLCannotExceedCredentialMounts(t *testing.T) {
 		User:     "zero", // 与主体同一用户：ACL 按身份区分，不按用户
 		Identity: "zero-dev",
 		Cap:      "rwx",
-		Mount:    NewMount([]auth.MountPoint{{Project: "BlackEggAI/zero", At: "/", Branch: "main.dev", Cap: "rwx"}}, "main"),
+		Mount:    mustMount([]auth.MountPoint{{Project: "BlackEggAI/zero", At: "/", Branch: "main.dev", Cap: "rwx"}}),
 	}
 
 	if s.allowed(c, "BlackEggAI/zero", "main.shared", configBitWrite) {
@@ -84,7 +84,7 @@ func TestACLCannotExceedCredentialMounts(t *testing.T) {
 		User:     "zero",
 		Identity: "zero-dev",
 		Cap:      "rwx",
-		Mount:    NewMount([]auth.MountPoint{{Project: "BlackEggAI/zero", At: "/", Branch: "*"}}, "main"),
+		Mount:    mustMount([]auth.MountPoint{{Project: "BlackEggAI/zero", At: "/", Branch: "*"}}),
 	}
 	if !s.allowed(c2, "BlackEggAI/zero", "main.shared", configBitWrite) {
 		t.Fatal("天花板覆盖该分支时，ACL 的授权应当生效")
@@ -112,7 +112,7 @@ func TestACLCannotExceedCredentialCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &Server{acl: store, defaultBranch: "main", projects: NewProjectStore(t.TempDir())}
-	c := Caller{User: "zero", Identity: "zero-dev", Cap: "r", Mount: NewMount(nil, "main")}
+	c := Caller{User: "zero", Identity: "zero-dev", Cap: "r", Mount: mustMount(nil)}
 
 	if s.allowed(c, "p", "b", configBitWrite) {
 		t.Fatal("凭证 cap 只有 r 时，ACL 的 rwx 不该放行写")
@@ -195,7 +195,7 @@ func TestVirtualPathFallsBackForACLBranches(t *testing.T) {
 		User:     "zero",
 		Identity: "zero-dev",
 		Cap:      "rwx",
-		Mount:    NewMount([]auth.MountPoint{{Project: "p", At: "/", Branch: "main.dev", Cap: "rwx"}}, "main"),
+		Mount:    mustMount([]auth.MountPoint{{Project: "p", At: "/", Branch: "main.dev", Cap: "rwx"}}),
 	}
 
 	// 挂载表内的分支：虚拟路径（chroot 视角）

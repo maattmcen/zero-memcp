@@ -31,6 +31,7 @@ func TestIndexDefaultOnExplicitOff(t *testing.T) {
 	cfg, err := config.ParseFile([]byte(`
 [server]
 data = "/tmp/zm-cold-test"
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -47,6 +48,7 @@ root = true
 	cfgEnabled, err := config.ParseFile([]byte(`
 [server]
 data = "/tmp/zm-cold-test"
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -66,6 +68,7 @@ enabled = true
 	cfgDisabled, err := config.ParseFile([]byte(`
 [server]
 data = "/tmp/zm-cold-test"
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -153,6 +156,7 @@ func TestIndexDisabledSkipsBranchRefresh(t *testing.T) {
 	cfgWithIndex := `
 [server]
 data = ` + tomlPath(dataDir) + `
+default_branch = "zero"
 
 [index]
 enabled = true
@@ -221,6 +225,7 @@ mode  = "rwxr-xr-x"
 	cfgCold := `
 [server]
 data = ` + tomlPath(dataDir) + `
+default_branch = "zero"
 
 [index]
 enabled = false

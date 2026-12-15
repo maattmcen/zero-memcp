@@ -24,7 +24,7 @@ func TestCredentialDefinesSingleView(t *testing.T) {
 	dailyOnly := mintRestricted(t, dataDir, auth.Claims{
 		Sub:   "zero",
 		Cap:   "rw",
-		Mount: []auth.MountPoint{{Project: "blackegg/daily", At: "/"}},
+		Mount: []auth.MountPoint{{Project: "blackegg/daily", At: "/", Branch: "zero"}},
 	})
 
 	out, err := callMCP(t, srv, dailyOnly, "read today.md")
@@ -42,8 +42,8 @@ func TestCredentialDefinesSingleView(t *testing.T) {
 		Sub: "zero",
 		Cap: "rw",
 		Mount: []auth.MountPoint{
-			{Project: "blackegg/me", At: "/"},
-			{Project: "blackegg/daily", At: "/daily", Cap: "r"},
+			{Project: "blackegg/me", At: "/", Branch: "zero"},
+			{Project: "blackegg/daily", At: "/daily", Branch: "zero", Cap: "r"},
 		},
 	})
 	out, err = callMCP(t, srv, meAndDaily, "read 01-shape.md")
@@ -63,7 +63,7 @@ func TestRoleHeaderHasNoEffect(t *testing.T) {
 	tok := mintRestricted(t, dataDir, auth.Claims{
 		Sub:   "zero",
 		Cap:   "r",
-		Mount: []auth.MountPoint{{Project: "blackegg/daily", At: "/"}},
+		Mount: []auth.MountPoint{{Project: "blackegg/daily", At: "/", Branch: "zero"}},
 	})
 
 	// 带任意角色 header，都仍然使用同一张凭证的身份与挂载范围。
@@ -92,8 +92,8 @@ func TestPerMountCap(t *testing.T) {
 	tok := mintRestricted(t, dataDir, auth.Claims{
 		Sub: "zero",
 		Mount: []auth.MountPoint{
-			{Project: "blackegg/me", At: "/", Cap: "rw"},
-			{Project: "blackegg/daily", At: "/daily", Cap: "r"},
+			{Project: "blackegg/me", At: "/", Branch: "zero", Cap: "rwx"},
+			{Project: "blackegg/daily", At: "/daily", Branch: "zero", Cap: "r"},
 		},
 	})
 
@@ -142,6 +142,7 @@ func TestConfigLayerNarrowsCredential(t *testing.T) {
 	cfg := `
 [server]
 data = "__DATA__"
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -187,7 +188,7 @@ perm    = "r"
 	tok := mintRestricted(t, dataDir, auth.Claims{
 		Sub:   "reader",
 		Cap:   "rwx",
-		Mount: []auth.MountPoint{{Project: "blackegg/daily", At: "/"}},
+		Mount: []auth.MountPoint{{Project: "blackegg/daily", At: "/", Branch: "zero"}},
 	})
 
 	out, err := callMCP(t, srv, tok, "read today.md")
@@ -216,7 +217,7 @@ func TestRecallUsesHitBranch(t *testing.T) {
 		Sub: "zero",
 		Cap: "rwx",
 		Mount: []auth.MountPoint{
-			{Project: "blackegg/daily", At: "/", Branch: "chat", Cap: "rw"},
+			{Project: "blackegg/daily", At: "/", Branch: "chat", Cap: "rwx"},
 		},
 	})
 

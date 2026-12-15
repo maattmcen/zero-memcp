@@ -92,6 +92,7 @@ func startListenServer(t *testing.T) (*Server, string, string) {
 	cfg := `
 [server]
 data = "` + filepath.ToSlash(dataDir) + `"
+default_branch = "zero"
 endpoint = "testnode"
 
 [[user]]
@@ -231,7 +232,7 @@ func TestListenRejectsOutOfScope(t *testing.T) {
 	tok := mintRestricted(t, dataDir, auth.Claims{
 		Sub: "zero", Name: "outsider", Cap: "rwx",
 		// 只挂 daily：订阅别的项目必须被拒。
-		Mount: []auth.MountPoint{{Project: "daily", At: "/", Cap: "rwx"}},
+		Mount: []auth.MountPoint{{Project: "daily", At: "/", Branch: "zero", Cap: "rwx"}},
 	})
 
 	body, _ := json.Marshal(map[string]any{

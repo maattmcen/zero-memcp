@@ -38,8 +38,8 @@ func TestIssue12MissAndDenialAreMachineReadable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("put: %v", err)
 	}
-	existAddr := strings.TrimPrefix(strings.Fields(putRes)[1], "blackegg/me/")
-	existAddr = "blackegg/me@zero:" + existAddr
+	// put 现在直接回 proj@branch:path，不用自己拼
+	existAddr := strings.Fields(putRes)[1]
 	if _, err := callMCP(t, srv, root, "commit blackegg/me@zero"); err != nil {
 		t.Fatalf("commit: %v", err)
 	}

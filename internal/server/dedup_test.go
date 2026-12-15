@@ -11,6 +11,7 @@ func TestWriteNoteIdempotent(t *testing.T) {
 	s, _ := newTestServer(t, `
 [server]
 data = "."
+default_branch = "zero"
 
 [[project]]
 name = "notes"
@@ -69,6 +70,7 @@ func TestDedupSurvivesRestart(t *testing.T) {
 	cfg := `
 [server]
 data = "__DATA__"
+default_branch = "zero"
 
 [[user]]
 name = "zero"

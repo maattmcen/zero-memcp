@@ -104,6 +104,7 @@ func TestSemanticLongDocDoesNotFailItsBatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	waitIndexReady(t, s1)
 	s1.cfg.Semantic.VectorDir = filepath.Join(dataDir, "vectors")
 	s1.cfg.Semantic.BatchSize = 10 // 三条同批，长文档就在这一批里
 	s1.cfg.Semantic.Providers = []config.SemanticProvider{

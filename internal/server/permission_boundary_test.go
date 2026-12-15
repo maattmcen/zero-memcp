@@ -51,12 +51,12 @@ func TestPortMountDisjointFailsClosed(t *testing.T) {
 	srv, dataDir := setupMountServer(t)
 	tok := mintRestricted(t, dataDir, auth.Claims{
 		Sub: "zero", Cap: "rwx",
-		Mount: []auth.MountPoint{{Project: "blackegg/daily", At: "/"}},
+		Mount: []auth.MountPoint{{Project: "blackegg/daily", At: "/", Branch: "zero"}},
 	})
 	// 端口只挂 blackegg/me，与凭证的 daily 无交集。
 	blk := ListenBlock{
 		Addr: "127.0.0.1:0", Allow: []string{"*"},
-		Mount: []auth.MountPoint{{Project: "blackegg/me", At: "/"}},
+		Mount: []auth.MountPoint{{Project: "blackegg/me", At: "/", Branch: "zero"}},
 	}
 
 	for _, cmd := range []string{"read 01-shape.md", "read /x.md", "recall 形状"} {
@@ -72,11 +72,11 @@ func TestPortMountDisjointVirtualRoot(t *testing.T) {
 	srv, dataDir := setupMountServer(t)
 	tok := mintRestricted(t, dataDir, auth.Claims{
 		Sub: "zero", Cap: "rwx",
-		Mount: []auth.MountPoint{{Project: "blackegg/me", At: "/secret"}},
+		Mount: []auth.MountPoint{{Project: "blackegg/me", At: "/secret", Branch: "zero"}},
 	})
 	blk := ListenBlock{
 		Addr: "127.0.0.1:0", Allow: []string{"*"},
-		Mount: []auth.MountPoint{{Project: "blackegg/me", At: "/public"}},
+		Mount: []auth.MountPoint{{Project: "blackegg/me", At: "/public", Branch: "zero"}},
 	}
 	if out, err := portCall(t, srv, blk, tok, "read 01-shape.md", nil); err == nil {
 		t.Errorf("虚拟路径无交集应当被拒绝，却返回 %q", out)
@@ -117,7 +117,7 @@ func TestCapIntersectionEmptyIsNotUnlimited(t *testing.T) {
 	// ① 凭证级 cap=r，挂载点 cap=w
 	tokA := mintRestricted(t, dataDir, auth.Claims{
 		Sub: "zero", Cap: "r",
-		Mount: []auth.MountPoint{{Project: "blackegg/me", At: "/", Cap: "w"}},
+		Mount: []auth.MountPoint{{Project: "blackegg/me", At: "/", Branch: "zero", Cap: "w"}},
 	})
 	blkOpen := ListenBlock{Addr: "127.0.0.1:0", Allow: []string{"*"}}
 	if out, err := portCall(t, srv, blkOpen, tokA, "put -- $TEXT", map[string]string{"TEXT": "x"}); err == nil {
@@ -127,11 +127,11 @@ func TestCapIntersectionEmptyIsNotUnlimited(t *testing.T) {
 	// ② 凭证挂载点 cap=r，端口挂载点 cap=w
 	tokB := mintRestricted(t, dataDir, auth.Claims{
 		Sub:   "zero",
-		Mount: []auth.MountPoint{{Project: "blackegg/me", At: "/", Cap: "r"}},
+		Mount: []auth.MountPoint{{Project: "blackegg/me", At: "/", Branch: "zero", Cap: "r"}},
 	})
 	blkWrite := ListenBlock{
 		Addr: "127.0.0.1:0", Allow: []string{"*"},
-		Mount: []auth.MountPoint{{Project: "blackegg/me", At: "/", Cap: "w"}},
+		Mount: []auth.MountPoint{{Project: "blackegg/me", At: "/", Branch: "zero", Cap: "w"}},
 	}
 	if out, err := portCall(t, srv, blkWrite, tokB, "put -- $TEXT", map[string]string{"TEXT": "x"}); err == nil {
 		t.Errorf("端口 r∩w 为空时写入应当被拒绝，却返回 %q", out)
@@ -140,7 +140,7 @@ func TestCapIntersectionEmptyIsNotUnlimited(t *testing.T) {
 	// ③ 空集也不该意外获得规则注入能力（x 位）
 	tokC := mintRestricted(t, dataDir, auth.Claims{
 		Sub: "zero", Cap: "r",
-		Mount: []auth.MountPoint{{Project: "blackegg/me", At: "/", Cap: "x"}},
+		Mount: []auth.MountPoint{{Project: "blackegg/me", At: "/", Branch: "zero", Cap: "x"}},
 	})
 	if out, err := portCall(t, srv, blkOpen, tokC, "put SKILL.md -- $TEXT", map[string]string{"TEXT": "x"}); err == nil {
 		t.Errorf("r∩x 为空时写规则应当被拒绝，却返回 %q", out)
@@ -158,7 +158,7 @@ func TestGitHTTPHonorsPortMount(t *testing.T) {
 
 	blk := ListenBlock{
 		Addr: "127.0.0.1:0", Allow: []string{"git-upload-pack"},
-		Mount: []auth.MountPoint{{Project: "blackegg/daily", At: "/"}},
+		Mount: []auth.MountPoint{{Project: "blackegg/daily", At: "/", Branch: "zero"}},
 	}
 	h := srv.muxFor(blk)
 
@@ -216,7 +216,7 @@ func TestWildcardMountDoesNotCreateStarBranch(t *testing.T) {
 	srv, dataDir := setupMountServer(t)
 	tok := mintRestricted(t, dataDir, auth.Claims{
 		Sub: "zero", Cap: "rwx",
-		Mount: []auth.MountPoint{{Project: "blackegg/me", At: "/", Branch: "*", Cap: "rw"}},
+		Mount: []auth.MountPoint{{Project: "blackegg/me", At: "/", Branch: "*", Cap: "rwx"}},
 	})
 	if _, err := callMCP(t, srv, tok, "put -- 通配挂载的落点"); err != nil {
 		t.Fatalf("写入失败: %v", err)

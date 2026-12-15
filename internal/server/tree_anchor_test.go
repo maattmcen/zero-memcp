@@ -17,6 +17,7 @@ func TestTermcpVarsAndArgsExpansion(t *testing.T) {
 	cfg := `
 [server]
 data = "` + filepath.ToSlash(dataDir) + `"
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -174,6 +175,7 @@ func TestSinceEmptyBaselineListsWholeTree(t *testing.T) {
 	cfg := `
 [server]
 data = "` + filepath.ToSlash(dataDir) + `"
+default_branch = "zero"
 
 [[user]]
 name = "zero"

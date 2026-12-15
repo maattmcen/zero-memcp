@@ -28,7 +28,6 @@ func TestSetupFlow(t *testing.T) {
 		Listen:      "127.0.0.1:0",
 		EnforceAuth: true,
 		SetupOnly:   true,
-		SetupBranch: "main",
 	})
 	if err != nil {
 		t.Fatalf("引导模式必须能起来（此时还没有用户）: %v", err)
@@ -113,12 +112,19 @@ func TestSetupFlow(t *testing.T) {
 	if len(f.Projects) != 1 || f.Projects[0].Name != config.DefaultSetupProject {
 		t.Errorf("仓库名应当回落到 %q: %+v", config.DefaultSetupProject, f.Projects)
 	}
-	// 这条是实测踩到的：占位配置的分支名若与写出的配置不一致，
-	// 引导后第一条记忆会落到另一条分支上（record@zero 而不是 record@main），
-	// 而地址里显示的 branch 是服务端算的，所以连提示都没有。
-	if got := s.defaultBranch; got != f.Server.DefaultBranch {
-		t.Errorf("运行时默认分支 %q 与配置里的 %q 不一致——第一条记忆会写错分支",
-			got, f.Server.DefaultBranch)
+	// 引导不预设分支：写出的配置里没有 default_branch，运行时也没有。
+	//
+	// 这条以前验的是「运行时默认分支 == 配置里的 default_branch」，
+	// 而两边都是同一个常量抄出来的，所以它永远通过——它证明不了
+	// 分支名是对的，只证明了两个字符串相等。
+	//
+	// 现在该钉住的是相反的事：**没有任何地方替用户选了分支名**。
+	// 填表后的第一个仓库自己决定 HEAD。
+	if f.Server.DefaultBranch != "" {
+		t.Errorf("引导生成的配置不该带 default_branch，实际 %q", f.Server.DefaultBranch)
+	}
+	if s.defaultBranch != "" {
+		t.Errorf("引导后运行时也不该有默认分支，实际 %q", s.defaultBranch)
 	}
 
 	// 5) 引导完成后这个入口必须消失
@@ -149,7 +155,6 @@ func TestSetupModeServesRequests(t *testing.T) {
 		Listen:      "127.0.0.1:0",
 		EnforceAuth: true,
 		SetupOnly:   true,
-		SetupBranch: "main",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -187,7 +192,6 @@ func TestSetupStartsDataPlane(t *testing.T) {
 		Listen:      "127.0.0.1:0",
 		EnforceAuth: true,
 		SetupOnly:   true,
-		SetupBranch: "main",
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -32,6 +32,7 @@ func TestPushNotBlockedByDirtyOtherBranch(t *testing.T) {
 	cfg := fmt.Sprintf(`
 [server]
 data = %q
+default_branch = "zero"
 
 [[user]]
 name = "zero"

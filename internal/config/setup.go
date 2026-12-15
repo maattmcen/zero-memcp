@@ -167,10 +167,12 @@ func RenderSetup(s Setup) ([]byte, error) {
 	if listen == "" {
 		listen = "127.0.0.1:1729"
 	}
+	// 分支名不兜底：写什么就是什么，没写就不写这一行。
+	//
+	// 早先这里兜底成 "main"。那等于让引导生成的配置里出现一个
+	// 用户从没选过的分支名——而它是「第一批记忆写进哪条版本线」
+	// 的决定因素。
 	branch := s.DefaultBranch
-	if branch == "" {
-		branch = "main"
-	}
 
 	var b strings.Builder
 	b.WriteString(`# zero-memcp 配置
@@ -184,7 +186,9 @@ func RenderSetup(s Setup) ([]byte, error) {
 		b.WriteString("data = " + tomlQuote(dataDir) + "\n")
 	}
 	b.WriteString("listen = " + tomlQuote(listen) + "\n")
-	b.WriteString("default_branch = " + tomlQuote(branch) + "\n")
+	if branch != "" {
+		b.WriteString("default_branch = " + tomlQuote(branch) + "\n")
+	}
 	b.WriteString(`
 # 这台机器在同步拓扑里的名字（出现在 synclog 里）。留空用主机名。
 # endpoint = "laptop"

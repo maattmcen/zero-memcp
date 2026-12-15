@@ -79,6 +79,9 @@ func TestSemanticIncremental(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// 索引是后台建的（[index] async 默认开，且默认配置对谁都一样）。
+	// 不等就注入语义，语义看到的是一棵空树。
+	waitIndexReady(t, s1)
 	// 手工注入 HTTP provider 配置与向量目录
 	s1.cfg.Semantic.VectorDir = vecDir
 	s1.cfg.Semantic.BatchSize = 10
@@ -107,6 +110,7 @@ func TestSemanticIncremental(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	waitIndexReady(t, s2)
 	s2.cfg.Semantic.VectorDir = vecDir
 	s2.cfg.Semantic.BatchSize = 10
 	s2.cfg.Semantic.Providers = mockProviders
@@ -154,6 +158,7 @@ func TestSemanticIncremental(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	waitIndexReady(t, s3)
 	s3.cfg.Semantic.VectorDir = vecDir
 	s3.cfg.Semantic.BatchSize = 10
 	s3.cfg.Semantic.MaintainInterval = 50 * time.Millisecond

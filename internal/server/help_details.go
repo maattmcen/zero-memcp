@@ -112,13 +112,17 @@ Typical sequence for retiring a branch:
 
 const detail_chmod = `chmod <project>[@<branch>]/<path> rule|content
 
-Change a block's mode:
+Change a block's mode (the git entry bit):
 
-  rule     100755, injected into the system prompt each turn (principles, identity, hard constraints)
+  rule     100755, marked as a rule. This bit used to decide injection; injection is
+           now decided by a role's --inject folders, so the bit is history and a hint
   content  100644, plain content, shown only when recalled
 
+Injection goes to the folders a role names:  role put <name> <spec> r --inject <spec>
+A credential that declares no role gets nothing injected.
+
 write and put can only write content. To promote existing content to a rule, use chmod;
-it preserves the content and changes only the mode. Commit to apply the change.
+it preserves the content and changes only the mode. Commit to apply the change. Rule blocks are also indexed, so they can be recalled like any other content.
 
 Example: chmod proj/notes@main/rules/01.md rule
 `
@@ -583,7 +587,7 @@ Persisted in <data>/system/tune.json (server defaults) and roles.json
 
 const detail_role = `
 role ls
-role put <name> <project>[@<branch>[:<subtree>]] <perm> [<spec> <perm> ...] [--note <text>]
+role put <name> <project>[@<branch>[:<subtree>]] <perm> [<spec> <perm> ...] [--inject <spec> ...] [--note <text>]
 role bind <name> <identity> [<identity> ...]
 role unbind <name>
 role rm <name>
@@ -611,10 +615,18 @@ an unbound or misspelled role is refused loudly instead of silently meaning
 
 Anything not written in the role is denied. An empty role denies everything.
 
+Perm letters: r = read, w = write a path you name yourself (write),
+x = auto-land (put/ref/ledger - the service picks the landing spot).
+
+--inject <spec> names the folders whose blocks are injected into this call's
+system prompt (GET /identity). Injection belongs to the role, not to the
+token: a credential with no role declared gets nothing injected - a
+management identity runs the instance, it is not a working agent.
+
 Example:
-  role put forum-reader "BlackEggAI/zero@main.record:record/forum" r
-  role bind forum-reader group-bot
-  # from then on, group-bot may add: cmd: "recall x" ... with role=forum-reader
+  role put essay "BlackEggAI/zero@main:skills/essay" rwx --inject "BlackEggAI/zero@main:skills/law"
+  role bind essay laptop
+  # from then on, laptop declaring role=essay gets skills/law/ injected
 `
 
 const detail_delete = `

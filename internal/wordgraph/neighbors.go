@@ -2,6 +2,8 @@ package wordgraph
 
 import (
 	"sort"
+
+	"github.com/open-mcp-ai/zero-memcp/internal/rrf"
 )
 
 // Neighbors 返回一个词的邻居词，按权重降序。
@@ -121,63 +123,49 @@ func (g *Graph) computeNeighbors(tok Token, th Thresholds) []Neighbor {
 // 共现权重是 idf 加权和，可以到几百；语义权重是余弦，恒在 0..1。
 // 直接比数值，共现边永远赢——不是因为它们更相关，只是因为量纲不同。
 //
-// 用「组内排名」把两者都映射到同一个尺度：每组的第 i 名得
-// 1/(60+i) 分（Reciprocal Rank Fusion，从信息检索借来的）。
-// RRF 的好处是不需要知道各组分值的分布，也不怕某组有离群值。
+// 用 RRF（见 internal/rrf）把两者都映射到同一个尺度：每组的第 i 名得
+// 1/(k+i)，k 是 RRF 的平滑常数。RRF 的好处是不需要知道各组分值的分布，
+// 也不怕某组有离群值。
 //
-// 常数 60 是 RRF 的常用默认值：它让前几名的差距不至于过分悬殊，
-// 又保证「两组都排第一」明显强于「只有一组排第一」。
+// 融合实现只有一份（internal/rrf）：早先这里和 server 里各写一遍，
+// 同一个常数被定义五次，改一处就漂移一次。
 func mergeRanked(a, b []Neighbor, limit int) []Neighbor {
-	const k = 60.0
-	score := make(map[Token]float64, len(a)+len(b))
+	fuse := rrf.New[Token]()
 	kinds := make(map[Token][]Kind, len(a)+len(b))
 	weight := make(map[Token]float32, len(a)+len(b))
 	add := func(list []Neighbor) {
+		words := make([]Token, len(list))
 		for i, nb := range list {
-			score[nb.Word] += 1.0 / (k + float64(i+1))
+			words[i] = nb.Word
 			kinds[nb.Word] = append(kinds[nb.Word], nb.Kind)
 			// 同词多条边时保留更大的权重——它是该词最强的证据。
 			if nb.Weight > weight[nb.Word] {
 				weight[nb.Word] = nb.Weight
 			}
 		}
+		fuse.Add("", words)
 	}
 	add(a)
 	add(b)
 
-	type entry struct {
-		tok Token
-		s   float64
-		w   float32
-		ks  []Kind
-	}
-	all := make([]entry, 0, len(score))
-	for tk, s := range score {
-		all = append(all, entry{tok: tk, s: s, w: weight[tk], ks: kinds[tk]})
-	}
 	// 分数相同时按词面排序，保证同一份语料两次调用结果一致——
 	// map 遍历顺序随机，不排这一层会让「同一个查询两次结果不同」。
-	sort.Slice(all, func(i, j int) bool {
-		if all[i].s != all[j].s {
-			return all[i].s > all[j].s
-		}
-		return all[i].tok < all[j].tok
-	})
-	if limit > 0 && len(all) > limit {
-		all = all[:limit]
+	ranked := fuse.Result(func(x, y Token) bool { return x < y })
+	if limit > 0 && len(ranked) > limit {
+		ranked = ranked[:limit]
 	}
-	out := make([]Neighbor, 0, len(all))
-	for _, e := range all {
+	out := make([]Neighbor, 0, len(ranked))
+	for _, e := range ranked {
 		// 一个词同时有两条边时只回一条，Kind 取共现优先——
 		// 共现是「我们这里确实见过它俩在一起」，比语义推断更硬。
 		kind := KindSemantic
-		for _, k := range e.ks {
+		for _, k := range kinds[e.Key] {
 			if k == KindCooccur {
 				kind = KindCooccur
 				break
 			}
 		}
-		out = append(out, Neighbor{Word: e.tok, Weight: e.w, Kind: kind})
+		out = append(out, Neighbor{Word: e.Key, Weight: weight[e.Key], Kind: kind})
 	}
 	return out
 }

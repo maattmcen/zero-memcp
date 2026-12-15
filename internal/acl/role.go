@@ -62,6 +62,15 @@ type Role struct {
 	// 因为一个叫「只读某分支」却什么都不允许的档案，比一个悄悄不生效的
 	// 档案安全得多（失败要出声）。
 	Entries []RoleEntry `json:"entries"`
+	// Inject 是允许注入系统提示的子树（每项一个 `proj[@branch[:sub]]` 边界）。
+	//
+	// 与 Entries 分开，是因为它们是两件事：Entries 回答「能不能碰」，
+	// Inject 回答「哪些文件夹的内容进系统提示」。一个 role 可以允许读
+	// 一大片、只注入其中一小块。
+	//
+	// 空 Inject = 什么都不注入。注入必须显式点名，不是默认给的——
+	// 把整个仓库塞进系统提示和把一句话塞进去，代价差三个量级。
+	Inject []RoleEntry `json:"inject,omitempty"`
 	// BoundTo 是允许使用这个 role 的凭证身份（claims.name）。
 	BoundTo []string `json:"bound_to,omitempty"`
 	// Tuning 是这个 role 自己的数值门槛（覆盖率、碎片判据、席位……）。
@@ -102,12 +111,39 @@ type RoleTuning struct {
 func (r Role) Copy() Role {
 	out := r
 	out.Entries = append([]RoleEntry(nil), r.Entries...)
+	out.Inject = append([]RoleEntry(nil), r.Inject...)
 	out.BoundTo = append([]string(nil), r.BoundTo...)
 	if r.Tuning != nil {
 		t := *r.Tuning
 		out.Tuning = &t
 	}
 	return out
+}
+
+// Injects 报告 (project, branch, path) 是否该注入系统提示。
+//
+// 判据是路径前缀：Inject 里点名的子树（含其自身）才注入。
+// 匹配规则与 Allows 同源（project/branch 支持 `*`，path 是子树前缀），
+// 不另造一套——两套匹配规则迟早会不一致。
+func (r Role) Injects(project, branch, path string) bool {
+	path = strings.Trim(path, "/")
+	for _, e := range r.Inject {
+		if e.Project != project && e.Project != "*" {
+			continue
+		}
+		if e.Branch != "" && e.Branch != "*" && e.Branch != branch {
+			continue
+		}
+		p := strings.Trim(e.Path, "/")
+		if p == "" {
+			// 整条分支都注入：没写路径就是整棵。
+			return true
+		}
+		if path == p || strings.HasPrefix(path, p+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // Allows 判断这个 role 是否允许 (project, branch, path) 的 perm。

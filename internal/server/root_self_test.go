@@ -14,7 +14,7 @@ func TestRootCanLimitItself(t *testing.T) {
 	// zero 是 root（配置里 Root: true），但 token 只挂 blackegg/me
 	tok := mintRestricted(t, dataDir, auth.Claims{
 		Sub:   "zero",
-		Mount: []auth.MountPoint{{Project: "blackegg/me", At: "/"}},
+		Mount: []auth.MountPoint{{Project: "blackegg/me", At: "/", Branch: "zero"}},
 	})
 
 	// 自己能看

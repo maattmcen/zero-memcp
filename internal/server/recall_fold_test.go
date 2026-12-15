@@ -78,16 +78,16 @@ func TestRecallFoldFillsSeatWithNextDistinct(t *testing.T) {
 func TestPreviewCutReturnsCount(t *testing.T) {
 	hits := []index.Hit{{Score: 10}, {Score: 9.5}, {Score: 8.1}, {Score: 4}, {Score: 3.9}}
 	// 4 < 10*0.8=8 → 前三条给预览，后两条只给地址。
-	if got := previewCut(hits, recallPreviewRatio); got != 3 {
+	if got := previewCut(hits, config.DefaultPreviewRatio); got != 3 {
 		t.Errorf("previewCut = %d, want 3", got)
 	}
 	// 全都很接近：一条都不收。
 	near := []index.Hit{{Score: 10}, {Score: 9.9}, {Score: 9.8}}
-	if got := previewCut(near, recallPreviewRatio); got != 3 {
+	if got := previewCut(near, config.DefaultPreviewRatio); got != 3 {
 		t.Errorf("previewCut = %d, want 3（分数都够得上）", got)
 	}
 	// 空输入不能越界。
-	if got := previewCut(nil, recallPreviewRatio); got != 0 {
+	if got := previewCut(nil, config.DefaultPreviewRatio); got != 0 {
 		t.Errorf("previewCut(nil) = %d, want 0", got)
 	}
 }

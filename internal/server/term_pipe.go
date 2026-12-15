@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/open-mcp-ai/termcp/term"
+
+	"github.com/open-mcp-ai/zero-memcp/internal/config"
 )
 
 // pipeStage 表示语句末尾的一步轻量输出管道（issue #6）。
@@ -189,7 +191,7 @@ func parsePipeStage(raw string) (pipeStage, error) {
 }
 
 func parseLineCount(op string, args []string) (int, error) {
-	const defLines = pipeDefaultLines
+	const defLines = config.DefaultPipeLines
 	switch len(args) {
 	case 0:
 		return defLines, nil

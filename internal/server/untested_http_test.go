@@ -22,11 +22,18 @@ func TestHTTPEndpoints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := callMCP(t, srv, tok, "chmod blackegg/me@zero/rules.md rule"); err != nil {
-		t.Fatalf("chmod 失败: %v", err)
-	}
 	if _, err := callMCP(t, srv, tok, "commit blackegg/me@zero -m rules"); err != nil {
 		t.Fatal(err)
+	}
+	// 注入由 role 点名：rules.md 所在的目录进 inject 才进系统提示。
+	if _, err := callMCP(t, srv, tok, "role put boss blackegg/me@zero rw --inject blackegg/me@zero:"); err != nil {
+		t.Fatalf("role put 失败: %v", err)
+	}
+	if err := auth.SaveTokenRecord(dataDir, auth.TokenRecord{JTI: "jti-boss", Name: "boss", Sub: "zero"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := callMCP(t, srv, tok, "role bind boss boss"); err != nil {
+		t.Fatalf("role bind 失败: %v", err)
 	}
 
 	mux := http.NewServeMux()
@@ -38,9 +45,10 @@ func TestHTTPEndpoints(t *testing.T) {
 	ts := httptest.NewServer(mux)
 	defer ts.Close()
 
-	// 1. /identity: 必须吐出刚才 chmod rule 的法则块
+	// 1. /identity: 必须吐出 role 点名的法则块
 	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/identity", nil)
 	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set("X-Memcp-Role", "boss")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("/identity 请求失败: %v %v", err, resp.Status)
@@ -48,12 +56,13 @@ func TestHTTPEndpoints(t *testing.T) {
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	if !strings.Contains(string(body), "法则一：必须诚实") {
-		t.Fatalf("/identity 未包含提升后的规则内容: %s", string(body))
+		t.Fatalf("/identity 未包含 role 点名的规则内容: %s", string(body))
 	}
 
 	// 2. /projects: 列出可见项目与分支
 	req, _ = http.NewRequest(http.MethodGet, ts.URL+"/projects", nil)
 	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set("X-Memcp-Role", "boss")
 	resp, err = http.DefaultClient.Do(req)
 	if err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("/projects 失败: %v %v", err, resp.Status)
@@ -81,6 +90,7 @@ func TestHTTPEndpoints(t *testing.T) {
 	req, _ = http.NewRequest(http.MethodPost, ts.URL+"/recall", strings.NewReader(`{"text":"法则","limit":5}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set("X-Memcp-Role", "boss")
 	resp, err = http.DefaultClient.Do(req)
 	if err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("/recall 失败: %v %v", err, resp.Status)

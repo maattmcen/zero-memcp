@@ -23,6 +23,7 @@ func setupRoleServer(t *testing.T) (*Server, string, string) {
 	cfg := `
 [server]
 data = "__DATA__"
+default_branch = "zero"
 
 [index]
 enabled = true
@@ -81,8 +82,8 @@ func TestRoleNarrowsSubtreeAcrossAllVerbs(t *testing.T) {
 		t.Fatal(err)
 	}
 	botTok := mintRestricted(t, dataDir, auth.Claims{
-		Sub: "zero", Name: "group-bot", Cap: "rw",
-		Mount: []auth.MountPoint{{Project: "BlackEggAI/zero", Branch: "main.record", At: "/", Cap: "rw"}},
+		Sub: "zero", Name: "group-bot", Cap: "rwx",
+		Mount: []auth.MountPoint{{Project: "BlackEggAI/zero", Branch: "main.record", At: "/", Cap: "rwx"}},
 	})
 
 	// 定义 role：只允许 record/forum 子树，只读。
@@ -363,11 +364,11 @@ func TestRoleNarrowsPutLandingPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	tok := mintRestricted(t, dataDir, auth.Claims{
-		Sub: "zero", Name: "put-bot", Cap: "rw",
-		Mount: []auth.MountPoint{{Project: "BlackEggAI/zero", Branch: "main.record", At: "/", Cap: "rw"}},
+		Sub: "zero", Name: "put-bot", Cap: "rwx",
+		Mount: []auth.MountPoint{{Project: "BlackEggAI/zero", Branch: "main.record", At: "/", Cap: "rwx"}},
 	})
 	// role 给了写，但只在 record/forum 子树里。
-	if _, e := rawTerm(t, srv, rootTok, `role put forum-rw "BlackEggAI/zero@main.record:record/forum" rw`, nil); e != "" {
+	if _, e := rawTerm(t, srv, rootTok, `role put forum-rw "BlackEggAI/zero@main.record:record/forum" rwx`, nil); e != "" {
 		t.Fatal(e)
 	}
 	if _, e := rawTerm(t, srv, rootTok, "role bind forum-rw put-bot", nil); e != "" {

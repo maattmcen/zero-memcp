@@ -18,6 +18,7 @@ func TestScopedAgentWritesChatBranch(t *testing.T) {
 	cfg := `
 [server]
 data = "` + filepath.ToSlash(dataDir) + `"
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -55,11 +56,11 @@ mode  = "rwx------"
 	tok, err := srv.tokens.Sign(auth.Claims{
 		Sub:  "zero",
 		Name: "agent-chat",
-		Cap:  "rw",
+		Cap:  "rwx",
 		Mount: []auth.MountPoint{
 			{Project: "BlackEggAI/zero", Branch: "main", Cap: "r"},
 			{Project: "BlackEggAI/zero", Branch: "main.record", Cap: "r"},
-			{Project: "BlackEggAI/zero", Branch: "chat", Cap: "rw"},
+			{Project: "BlackEggAI/zero", Branch: "chat", Cap: "rwx"},
 		},
 	})
 	if err != nil {

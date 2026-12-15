@@ -12,7 +12,7 @@ func TestMountOutputVirtualized(t *testing.T) {
 	srv, dataDir := setupMountServer(t)
 	tok := mintRestricted(t, dataDir, auth.Claims{
 		Sub:   "zero",
-		Mount: []auth.MountPoint{{Project: "blackegg/me", At: "/"}},
+		Mount: []auth.MountPoint{{Project: "blackegg/me", At: "/", Branch: "zero"}},
 	})
 
 	t.Run("read 输出", func(t *testing.T) {
@@ -41,7 +41,7 @@ func TestMountGrepAndLog(t *testing.T) {
 	srv, dataDir := setupMountServer(t)
 	tok := mintRestricted(t, dataDir, auth.Claims{
 		Sub:   "zero",
-		Mount: []auth.MountPoint{{Project: "blackegg/me", At: "/"}},
+		Mount: []auth.MountPoint{{Project: "blackegg/me", At: "/", Branch: "zero"}},
 	})
 	t.Run("grep 输出", func(t *testing.T) {
 		out, _ := callMCP(t, srv, tok, "grep 形状")

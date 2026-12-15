@@ -88,6 +88,51 @@ enabled = true
 # 缓存键是 blob SHA，无失效逻辑，内容变哈希必变。
 body_cache_mb = 512
 
+# ── 召回分层（[[index.scope]]）────────────────────────────────
+#
+# 索引是**全部分支的合集**，所以不同规模的内容会在同一份名次里竞争。
+# 知识层（main 上的 04-names.md / SKILL.md / law/）只有几十篇，而
+# 同一棵树里的会话记录有十几万篇。合成一条榜单排名次时，知识层永远
+# 排在几千名之后被 limit 截断——症状不是报错，是「搜自己叫什么，
+# 返回的全是聊天记录」。实测 140762 篇时，前 8 条全是 sessions/。
+#
+# 解法不是给知识层乘一个魔法系数，而是把它拆成**独立的榜**：
+# 每张榜的名次各自从 1 起算，最后按 RRF（按名次，不按分数）融合。
+# 于是知识层里排第 1 的文档与全局第 1 名同分，才有机会进前几名。
+#
+# 不写这一节就是**不分层**：一条榜，按相关度排名次。
+#
+# 曾经这里有个内置默认 {knowledge, branch="main"} + {all}。那等于把
+# 一个写死的分支名从代码搬进了默认值：分支叫 main.record 或 trunk 的
+# 库，knowledge 那层永远匹配不到任何东西——不报错，只是静默失效，
+# 而且「为什么结果里全是聊天记录」的答案藏在只有读过源码才知道的地方。
+# 哪个分支算知识、哪段路径算正文，只有库的主人知道，所以没有默认。
+#
+# **顺序即优先级**：一条命中只进第一张匹配的榜，
+# 所以窄的写前面、宽的写后面。把 all 写前面会让它吃光候选池，
+# 后面所有窄榜一条都拿不到——而那看起来像「分层配了没生效」。
+#
+# 字段：
+#   name   诊断用名字，出现在 status 与日志里，必须唯一
+#   branch 分支模式。"main" 比分支名；"zero@main" 比 project@branch；
+#          "*@main" 跨项目；空或 "*" 表示任意分支
+#   dir    路径前缀（子树），必须以 / 结尾。空表示任意路径。
+#          写 "law" 会连 "laws/" 一起匹配，所以结尾的 / 不是可选的
+#   weight 这一路对融合分的倍率，缺省 1。写 0 = 临时静音这一路
+#
+# [[index.scope]]
+# name   = "law"
+# branch = "main"
+# dir    = "skills/law/"
+# weight = 1
+#
+# [[index.scope]]
+# name   = "skills"
+# dir    = "skills/"
+#
+# [[index.scope]]
+# name = "all"
+
 # ── 多级权限收紧 ──────────────────────────────────────────────
 #
 # 三层各自收窄，谁也不能往上顶：
@@ -95,6 +140,19 @@ body_cache_mb = 512
 #   1. 凭证（token）：挂载表 + cap 是**天花板**，签发了就改不了；
 #   2. ACL（acl.json）：在凭证之内授权，MCP 里随时改，不重签凭证；
 #   3. role（roles.json）：命名收窄档案，调用时声明，**只能减不能加**。
+#
+# cap 三个字母的含义（与 Unix 的 rwx 形似而不同——这里没有「可执行」）：
+#
+#   r  读：read / recall / ls / grep
+#   w  写指定路径：write <地址> -- <正文>（路径由调用方指名）
+#   x  自动落盘：put / ref（路径由服务端补，时间桶 / 槽 / 轮次）
+#
+# 所以「只能自动落盘、不能自己指名路径」= x；「能自己指名路径」= w + x（通常
+# 还要 r 才看得见自己写了什么）。只给 w 不给 x 的凭证能写却不能 put。
+#
+# 注入（每轮进系统提示）不由 cap 决定，也不看 git 的 100755 位：由 role 的
+# --inject 列点名文件夹。凭证没声明 role、或 role 没写 --inject，就一个字都不注。
+# 管理身份不干活，所以它不需要宪法。
 #
 # 天花板是权限判定的**最后一道闸**：ACL 与 role 都只能在凭证的挂载表
 # 与 cap 之内挑。所以「给凭证新开一条共享分支」要么把它写进挂载表
@@ -108,6 +166,14 @@ body_cache_mb = 512
 #
 #   role put  chat-only  "BlackEggAI/zero@main.record:record/chat"  r
 #   role bind chat-only  tieba-bot
+#
+# 注入哪个文件夹由 role 的 --inject 列点名（同一个块，对这个 role 注入、
+# 对另一个不注入）：
+#
+#   role put  essence "BlackEggAI/zero@main:skills/law" r --inject "BlackEggAI/zero@main:skills/law"
+#   role bind essence laptop-bot
+#
+# 不分文件夹就写整支：--inject "BlackEggAI/zero@main"
 #
 # 调用时声明（vmcp 转发时加头最省事；直连 MCP 用 role 字段）：
 #

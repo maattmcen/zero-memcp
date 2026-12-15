@@ -97,7 +97,7 @@ func (s *Server) roleError(c Caller) error {
 // execRole 实现 role 动词（root only 的写操作）。
 //
 //	role ls
-//	role put <name> <proj>[@<br>[:<sub>]] <perm> [<spec> <perm> ...] [--note <text>]
+//	role put <name> <proj>[@<br>[:<sub>]] <perm> [<spec> <perm> ...] [--inject <proj>[@<br>[:<sub>]] ...] [--note <text>]
 //	role bind <name> <identity> [<identity> ...]
 //	role unbind <name>
 //	role rm <name>
@@ -109,6 +109,10 @@ func (s *Server) execRole(rest string, c Caller) (TermResult, error) {
 	if rest == "" {
 		return TermResult{}, errors.New("usage: role ls | role put <name> <spec> <perm> [...] | role bind <name> <identity>... | role unbind <name> | role rm <name>")
 	}
+	// termcp 重建命令行时会把 `--inject x --note y` 挪到位置参数前面
+	// （只有第一个词留在 Target）：位置词与 flag 的相对顺序会被重排。
+	// 先把 flag 摘出来，剩下的词才是子命令与参数。
+	rest, flags := splitRoleFlags(rest)
 	sub, body, _ := strings.Cut(rest, " ")
 	sub = strings.TrimSpace(sub)
 	body = strings.TrimSpace(body)
@@ -141,6 +145,17 @@ func (s *Server) execRole(rest string, c Caller) (TermResult, error) {
 				}
 				lines = append(lines, fmt.Sprintf("      %s@%s%s %s", e.Project, branch, path, e.Perm))
 			}
+			for _, e := range r.Inject {
+				branch := e.Branch
+				if branch == "" {
+					branch = "*"
+				}
+				path := ""
+				if e.Path != "" {
+					path = ":" + e.Path
+				}
+				lines = append(lines, fmt.Sprintf("      inject %s@%s%s", e.Project, branch, path))
+			}
 		}
 		return TermResult{Text: strings.Join(lines, "\n"), Structured: map[string]any{"roles": roles}}, nil
 
@@ -148,7 +163,7 @@ func (s *Server) execRole(rest string, c Caller) (TermResult, error) {
 		if err := s.requireRootGlobal(c, 'w'); err != nil {
 			return TermResult{}, err
 		}
-		return s.rolePut(body, c)
+		return s.rolePut(body, flags, c)
 
 	case "bind":
 		if err := s.requireRootGlobal(c, 'w'); err != nil {
@@ -188,31 +203,62 @@ func (s *Server) execRole(rest string, c Caller) (TermResult, error) {
 	}
 }
 
+// splitRoleFlags 把 rest 里的 `--flag [value]` 与位置词分开。
+//
+// 与 ledger 同因：termcp 重建命令行时会把 flag 重排到位置参数之前，
+// 于是「第几个词是子命令」不再由原文顺序决定。按 flag 对拆开，
+// 两种顺序都能拿到同一组位置词。
+func splitRoleFlags(rest string) (pos string, flags map[string][]string) {
+	flags = make(map[string][]string)
+	fields := strings.Fields(rest)
+	var words []string
+	for i := 0; i < len(fields); i++ {
+		f := fields[i]
+		if !strings.HasPrefix(f, "--") {
+			words = append(words, f)
+			continue
+		}
+		name := strings.TrimPrefix(f, "--")
+		if eq := strings.Index(name, "="); eq >= 0 {
+			flags[name[:eq]] = append(flags[name[:eq]], name[eq+1:])
+			continue
+		}
+		// 每个 flag 只吃一个词。
+		//
+		// 早先 --note 吃掉行尾，想支持带空格的注释；但 termcp 重建命令行时
+		// 把 flag 排在位置词之前，于是行尾里包含 `put persona …`——子命令
+		// 整个消失。备注带空格请用引号（termcp 会把它当成一个 flag 值）。
+		if i+1 < len(fields) && !strings.HasPrefix(fields[i+1], "--") {
+			flags[name] = append(flags[name], fields[i+1])
+			i++
+			continue
+		}
+		flags[name] = append(flags[name], "")
+	}
+	return strings.Join(words, " "), flags
+}
+
 // rolePut 定义/替换一个 role。
 //
 // 语法的选择很克制：`<name> <spec> <perm>` 成对出现，不引入嵌套结构。
 //
 //	role put tieba "BlackEggAI/zero@main.record:record/贴吧" r
 //	role put tieba "BlackEggAI/zero@main.record:record/贴吧" r "BlackEggAI/zero@main.fact" r
-func (s *Server) rolePut(body string, c Caller) (TermResult, error) {
+func (s *Server) rolePut(body string, flags map[string][]string, c Caller) (TermResult, error) {
 	fields := strings.Fields(body)
 	if len(fields) < 3 {
-		return TermResult{}, errors.New("usage: role put <name> <project>[@<branch>[:<subtree>]] <perm> [<spec> <perm> ...] [--note <text>]")
+		return TermResult{}, errors.New("usage: role put <name> <project>[@<branch>[:<subtree>]] <perm> [<spec> <perm> ...] [--inject <spec> ...] [--note <text>]")
 	}
 	name := fields[0]
 	if err := acl.ValidateRoleName(name); err != nil {
 		return TermResult{}, err
 	}
-	// --note 取到行尾。
 	note := ""
-	args := fields[1:]
-	for i := 0; i < len(args); i++ {
-		if args[i] == "--note" {
-			note = strings.Join(args[i+1:], " ")
-			args = args[:i]
-			break
-		}
+	if v := flags["note"]; len(v) > 0 {
+		note = v[0]
 	}
+	injectSpecs := flags["inject"]
+	args := fields[1:]
 	if len(args) == 0 || len(args)%2 != 0 {
 		return TermResult{}, errors.New("role put: entries must come in <spec> <perm> pairs")
 	}
@@ -230,6 +276,15 @@ func (s *Server) rolePut(body string, c Caller) (TermResult, error) {
 		}
 		spec.Perm = perm
 		entries = append(entries, spec)
+	}
+	var injects []acl.RoleEntry
+	for _, spec := range injectSpecs {
+		e, err := acl.ParseRoleSpec(spec)
+		if err != nil {
+			return TermResult{}, fmt.Errorf("role put: --inject %w", err)
+		}
+		e.Perm = "r"
+		injects = append(injects, e)
 	}
 
 	// 天花板校验：role 的每一条都必须在**管理员自己的**凭证范围之内。
@@ -252,7 +307,7 @@ func (s *Server) rolePut(body string, c Caller) (TermResult, error) {
 
 	// 保留已有的绑定（重新定义边界不该顺手把谁能用丢了）。
 	prev, hadPrev := s.roles.Lookup(name)
-	role := acl.Role{Name: name, Entries: entries, Note: note}
+	role := acl.Role{Name: name, Entries: entries, Inject: injects, Note: note}
 	if hadPrev {
 		role.BoundTo = prev.BoundTo
 		role.UpdatedAt = prev.UpdatedAt
@@ -262,8 +317,8 @@ func (s *Server) rolePut(body string, c Caller) (TermResult, error) {
 	}
 	saved, _ := s.roles.Lookup(name)
 	return TermResult{
-		Text: fmt.Sprintf("role %s saved: %d entr%s, bound to %v",
-			name, len(entries), plural(len(entries)), saved.BoundTo),
+		Text: fmt.Sprintf("role %s saved: %d entr%s, %d inject subtree(s), bound to %v",
+			name, len(entries), plural(len(entries)), len(injects), saved.BoundTo),
 		Structured: map[string]any{"role": saved},
 	}, nil
 }

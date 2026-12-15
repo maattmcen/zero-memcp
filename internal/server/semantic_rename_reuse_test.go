@@ -84,6 +84,7 @@ func TestSemanticReuseAcrossRenamedPath(t *testing.T) {
 		if nerr != nil {
 			t.Fatal(nerr)
 		}
+		waitIndexReady(t, s)
 		s.cfg.Semantic.VectorDir = vecDir
 		s.cfg.Semantic.BatchSize = 10
 		s.cfg.Semantic.MaintainInterval = 50 * time.Millisecond

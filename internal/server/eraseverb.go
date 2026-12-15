@@ -60,8 +60,11 @@ func (s *Server) execErase(rest string, c Caller, defaultBranch string, withRepl
 		replacement = []byte(content)
 	}
 
-	// 信封门禁：只有具备 x 能力（改写历史）或 root 的调用方才准执行。
-	// 先于任何仓库读取检查，防范能力越权。
+	// 信封门禁：只有具备 x 能力或 root 的调用方才准执行。
+	//
+	// 这是历史门禁：x 现在的语义是「自动落盘」，与改写历史无关，
+	// 但它是「这张纸是全权凭证」的既有标志。真正收紧擦除的是后面的
+	// configBitWrite 与单次授权票据（master keys）。
 	if !strings.Contains(c.Cap, "x") && !c.Root {
 		return TermResult{}, fmt.Errorf("erase requires the x capability (rewrite history); your cap is %q", c.Cap)
 	}

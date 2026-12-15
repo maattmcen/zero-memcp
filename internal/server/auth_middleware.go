@@ -62,8 +62,13 @@ type Caller struct {
 	Gated string
 }
 
-func (c Caller) canWrite() bool  { return hasCap(c.Cap, 'w') }
-func (c Caller) canInject() bool { return hasCap(c.Cap, 'x') }
+func (c Caller) canWrite() bool { return hasCap(c.Cap, 'w') }
+
+// canAutoLand 报告这张凭证能不能让服务端替它选落点（put / ref / ledger）。
+//
+// 与 canWrite 是两件事：w 是「写到这个地址」，x 是「落到时间桶」。
+// 早先两者都查 w，于是「这个分支只许自动落盘、不许直接改文件」表达不出来。
+func (c Caller) canAutoLand() bool { return hasCap(c.Cap, 'x') }
 
 // hasCap 判断能力串里有没有某一位。空串表示不限制，全部允许。
 func hasCap(cap string, bit rune) bool {
@@ -171,8 +176,22 @@ func (s *Server) authenticate(r *http.Request) (Caller, error) {
 		// 没给 token 级挂载表时，退回配置里该用户的 pwd。
 		// 非 root 用户配了 pwd 就被自动关进那个仓库——
 		// 这是「受限账户只有自己那一摊」的默认形态。
+		//
+		// pwd 只写了项目名，没写分支。分支去问仓库自己的 HEAD——
+		// 这是唯一知道答案的地方。问不到就报错，不填一个看起来
+		// 合理的名字：以前这里填全局常量 "zero"，于是 pwd 用户被
+		// 关进的是「该项目里叫 zero 的那条分支」，而它常常不存在。
 		if len(mount) == 0 && pwd != "" && !isRoot {
-			mount = []auth.MountPoint{{Project: pwd, At: "/"}}
+			br := ""
+			if repo, rerr := s.projects.Get(pwd); rerr == nil {
+				br = repo.HeadBranch()
+			}
+			if br == "" {
+				return Caller{}, fmt.Errorf(
+					"user %q has pwd %q but that repository has no HEAD branch to mount; name the branch in the credential's mount table (e.g. %s@<branch>)",
+					claims.Sub, pwd, pwd)
+			}
+			mount = []auth.MountPoint{{Project: pwd, At: "/", Branch: br}}
 		}
 
 		// 端口级挂载：与凭证自身挂载取交集，只能进一步收窄。
@@ -202,11 +221,16 @@ func (s *Server) authenticate(r *http.Request) (Caller, error) {
 			nodeName = "anonymous"
 		}
 
+		mnt, merr := NewMount(mount)
+		if merr != nil {
+			return Caller{}, merr
+		}
+
 		return Caller{
 			User:     claims.Sub,
 			Identity: nodeName,
 			Root:     isRoot,
-			Mount:    NewMount(mount, s.defaultBranch),
+			Mount:    mnt,
 			Cap:      capStr,
 			JTI:      claims.JTI,
 			// 会话标识由客户端声明，只用于事件溯源，不参与鉴权。

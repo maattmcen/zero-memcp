@@ -94,7 +94,7 @@ func TestTermcpPutWithTreeAndSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("put <tree> @<session> -- $TEXT 应可解析并执行: %v", err)
 	}
-	if !strings.Contains(res.Text, "ok daily/") {
+	if !strings.Contains(res.Text, "ok daily@zero:") {
 		t.Fatalf("应写入成功: %s", res.Text)
 	}
 
@@ -103,7 +103,7 @@ func TestTermcpPutWithTreeAndSession(t *testing.T) {
 	addr := strings.Fields(strings.TrimSpace(res.Text))
 	var slice string
 	for _, f := range addr {
-		if strings.HasPrefix(f, "daily/") {
+		if strings.HasPrefix(f, "daily@") {
 			slice = f
 			break
 		}

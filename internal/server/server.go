@@ -30,28 +30,16 @@ import (
 	"github.com/open-mcp-ai/zero-memcp/internal/auth"
 	"github.com/open-mcp-ai/zero-memcp/internal/config"
 	"github.com/open-mcp-ai/zero-memcp/internal/embed"
-	"github.com/open-mcp-ai/zero-memcp/internal/gitstore"
 	"github.com/open-mcp-ai/zero-memcp/internal/index"
 	"github.com/open-mcp-ai/zero-memcp/internal/manifest"
 	"github.com/open-mcp-ai/zero-memcp/internal/memory"
+	"github.com/open-mcp-ai/zero-memcp/internal/rrf"
 	"github.com/open-mcp-ai/zero-memcp/internal/weights"
 	"github.com/open-mcp-ai/zero-memcp/internal/wordgraph"
 )
 
 // DefaultPort 是约定的固定端口：哈代-拉马努金数 1729。
 const DefaultPort = 1729
-
-// recallMinCoverage 是 recall 的最低查询词覆盖率。
-//
-// 中文按二元组分词，「量子计算机退相干」会拆出「计算」「算机」——
-// 这两个词在几乎任何技术文档里都有。没有覆盖率门槛时，这类与记忆
-// 完全无关的查询会拿到 8 分以上的「命中」，后果有两层：
-//  1. 模型拿到一段不相关的正文，还以为是答案；
-//  2. '||' 回落链彻底失效——上层总是「命中」，下层永远不会被问。
-//
-// 实测 24 个查询：真正相关的 12 个覆盖率全为 1.00，无关的 12 个最高
-// 0.29。取 0.5 两边都有充足余量，不是拟合出来的阈值。
-const recallMinCoverage = 0.5
 
 // Config 启动配置。
 type Config struct {
@@ -122,13 +110,12 @@ type Config struct {
 	// 写出配置文件，之后照常启动数据面。
 	SetupOnly bool
 
-	// SetupBranch 是引导模式下的默认分支名。
+	// 引导模式曾经有一个 SetupBranch 字段，用来在还没有配置文件时
+	// 先定下分支名，并且必须与引导写出的 default_branch 逐字一致。
 	//
-	// 只在这个实例还没有配置文件时用得上：它必须与引导完成后写出的
-	// 配置里的 default_branch 一致，否则用户填完表写下的第一条记忆
-	// 会落到另一条分支上（而他在地址里看到的 branch 是服务端算的，
-	// 所以这种错连提示都没有）。
-	SetupBranch string
+	// 它被删掉了：那个字段存在的理由是「服务在引导完成前就要知道
+	// 分支名」，而分支名本来就不该由代码决定。现在引导不预设分支，
+	// 填表后的第一个仓库自己决定 HEAD，第一条记忆落在它上面。
 
 	// WeightsDir 阅读频次状态的目录。按项目分片存放
 	// （<dir>/BlackEggAI/zero.json 等），不再是一个大文件。
@@ -510,11 +497,11 @@ func New(cfg Config) (*Server, error) {
 		// 它决定第一批记忆写进哪条版本线。占位值拿错（内置默认是
 		// 历史遗留的 "zero"），引导之后写的第一条记忆就落在一条
 		// 永远读不到的分支上——而用户是刚填完表、正要开始用的那个人。
+		// 占位配置里的分支名只可能是调用方给的：代码不替引导流程
+		// 选一个「大概对」的名字。早先这里兜底成 "main"，那是把一个
+		// 无依据的猜测藏进了引导路径——而引导之后写的第一条记忆
+		// 就落在它上面。
 		d := config.Default()
-		d.Server.DefaultBranch = cfg.SetupBranch
-		if d.Server.DefaultBranch == "" {
-			d.Server.DefaultBranch = "main"
-		}
 		cfgFile = &d
 	} else if cfg.ConfigFile != "" {
 		var err error
@@ -537,6 +524,24 @@ func New(cfg Config) (*Server, error) {
 		if cfgFile.Server.Listen != "" && (cfg.Listen == "" || cfg.Listen == fmt.Sprintf("127.0.0.1:%d", DefaultPort)) {
 			cfg.Listen = cfgFile.Server.Listen
 		}
+	}
+
+	// 配置快照必须永远存在——哪怕没有配置文件。
+	//
+	// 这里曾经留下 nil：只有传了 ConfigFile 才有配置，库用户与测试
+	// 构造的实例拿到的是 nil。于是「配置取值」这件事有两条路径，
+	// 而两条路径行为不同（有没有分层、建不建某条分支的索引），
+	// 调用方却无从知道自己走在哪一条上——测试走一条，生产走另一条。
+	//
+	// 现在只有一份配置对象：给了路径就读它，没给就是一份空的默认配置。
+	// 空配置不是「另一种模式」，它就是「什么都没配」这个事实本身，
+	// 走的是同一段代码。
+	if cfgFile == nil {
+		d := config.Default()
+		d.Server.Data = cfg.DataDir
+		d.Server.Endpoint = cfg.Endpoint
+		d.Server.EnforceAuth = cfg.EnforceAuth
+		cfgFile = &d
 	}
 
 	if cfg.Listen == "" {
@@ -641,12 +646,12 @@ func New(cfg Config) (*Server, error) {
 	// Reload 需要它去决定读哪些分支的树。早先把赋值放在 Reload 之后，
 	// 结果首次加载拿到的是空分支，只能靠各处写死的字面量兜底——
 	// 那些兜底分支永远不会被走到，却让人以为默认分支是代码里的常量。
+	// 分支没有内置值。配了就用配置的，没配就是空——空表示「别处再定」，
+	// 而不是「有一条叫某某的分支」。曾经这里退回全局常量 "zero"，
+	// 于是所有「没人说分支」的路径都落到一条可能不存在的分支上。
 	branch := cfg.DefaultBranch
 	if branch == "" && cfgFile != nil {
 		branch = cfgFile.Server.DefaultBranch
-	}
-	if branch == "" {
-		branch = gitstore.DefaultBranch
 	}
 
 	s := &Server{
@@ -820,7 +825,18 @@ func (s *Server) startDataPlane() {
 					p.FinishedAt = time.Now()
 					s.setIndexProgress(p)
 					s.logf("background index build failed: %v", err)
+					return
 				}
+				// 索引建完了，把语义追平叫起来。
+				//
+				// catchUpSemantic 在「初始索引还在建」时一律跳过（那是拿
+				// 54,630 条向量缓存被覆盖成 6 条换来的规矩），而启动那一轮
+				// 恰好总是在建——于是跳过之后没人再叫它，只能等维护周期
+				// （默认 60s）。索引几秒就建好的机器上，语义索引白等一分钟，
+				// 期间 recall 只有词法一路。
+				//
+				// 跳过这一轮是对的，但「建完了」这件事必须有人接着往下传。
+				s.kickSemantic()
 			}()
 		} else {
 			startupStage("building initial index (reading every branch of every project)")
@@ -1711,49 +1727,43 @@ func (s *Server) handleIdentity(w http.ResponseWriter, r *http.Request) {
 	}
 	var blocks []block
 
-	// 注入是凭证的 x 能力：没有 x 的凭证拿不到任何规则块。
+	// 注入哪些块由 role 的 inject 列表决定。
 	//
-	// 这让「这张 token 受不受宪法约束」变成签发时就能决定的事，
-	// 而不依赖客户端自觉。没有 x 的 agent 在自己的世界里没有规则——
-	// 这是 root 编排出来的状态，不是它自己选的。
-	if !caller.canInject() {
+	// 早先它是凭证的 x 能力位。x 现在是「自动落盘」，两者已经无关：
+	// 能不能让服务端替你选落点，跟能不能看见宪法是两件事。
+	//
+	// 没声明 role 的凭证（管理身份）不注入：它管实例，不干活，
+	// 宪法是给干活的分身看的。
+	if !s.callMayInject(caller) {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"blocks": []block{}, "cap_x": false})
+		_ = json.NewEncoder(w).Encode(map[string]any{"blocks": []block{}, "inject": false})
 		return
 	}
 
-	// 注入必须以「一个项目 = 一条身份线」为单位。
+	// 注入哪些块，只由 role 的 inject 列表决定。
 	//
-	// 踩过的坑：早先这里直接遍历 s.treeList() 全量叠加，而 s.treeList() 是
-	// (项目, 分支) 粒度的——同一个项目有几个分支就有几棵树。
-	// blackegg/me 有 zero / main / chat 三条分支，于是三套身份
-	// 同时进了同一个系统提示：「我是简」与「我是 QQ 群助手」并列，
-	// 同一份规则还被重复注入两遍（addr 完全相同）。模型的反应是
-	// 不知道自己是谁。
+	// 判据是 role 里写下的 `proj[@branch[:sub]]`——那是人明确点名的
+	// 文件夹。这里只做两件事：按它筛，然后读出正文。
 	//
-	// 分支在这里是「版本线」，不是「并存在的多个身份」。
-	// 一次对话只能归属一个身份。
-	byProject := make(map[string][]*memory.Tree)
-	var projects []string
+	// 早先这里多了一步「先替这个项目选一条分支」，并且选法是
+	// 「有 main 就取 main，否则服务端默认分支，否则字典序第一个」。
+	// 那是猜：仓库的分支如果叫 trunk / me / main.record，人格就永远
+	// 注不进去，而且不报错——只是系统提示里少了那一段，模型于是
+	// 不知道自己是谁，而没有任何一处日志说得清为什么。
+	//
+	// 分支是版本线，不是身份标签。要注入哪条分支上的哪个文件夹，
+	// 只有配置的人知道，所以它写在 role 里，不由代码推。
+	//
+	// 同一个项目命中多条分支时不特殊处理：那是声明者自己写下的两条，
+	// 不是代码替他放宽的。真要「一次只归属一个身份」，就在 role 里
+	// 只写一条分支。
 	for _, t := range s.treeList() {
 		// 挂载表之外的仓库连「存在」都不该被看到
 		if !caller.Mount.Visible(t.Project, t.Branch) {
 			continue
 		}
-		if _, ok := byProject[t.Project]; !ok {
-			projects = append(projects, t.Project)
-		}
-		byProject[t.Project] = append(byProject[t.Project], t)
-	}
-	sort.Strings(projects)
-
-	for _, proj := range projects {
-		t := s.identityTreeFor(caller, proj, byProject[proj])
-		if t == nil {
-			continue
-		}
-		for _, b := range t.Injectable() {
-			if !s.executableBlock(caller, b) {
+		for _, b := range t.Blocks {
+			if !s.injectBlock(caller, b) {
 				continue
 			}
 			if caller.Mount.ToVirtual(b.Project, b.Branch, b.Path) == "" {
@@ -1769,61 +1779,13 @@ func (s *Server) handleIdentity(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"blocks": blocks})
-}
-
-// identityTreeFor 从一个项目的多条分支里选出唯一要注入身份的那一条。
-//
-// 优先级：
-//  1. 凭证在挂载表里钉住的分支——这是签发时写死的意图；
-//  2. 服务端默认分支（通常是 zero）；
-//  3. 按分支名字典序取第一个（只为确定性，不表达偏好）。
-//
-// 不选“把所有分支合起来”：那样得到的是几个互相矛盾的身份，不是更全的身份。
-func (s *Server) identityTreeFor(c Caller, project string, trees []*memory.Tree) *memory.Tree {
-	if len(trees) == 0 {
-		return nil
-	}
-	if len(trees) == 1 {
-		return trees[0]
-	}
-
-	// 1. 凭证钉住的分支。通配 "*" 不算钉住：它表示“读得见全部分支”，
-	//    而身份只能归属一条。
-	if bs := c.Mount.BranchesOf(project); len(bs) == 1 {
-		if want := bs[0]; want != "*" && want != "" {
-			for _, t := range trees {
-				if t.Branch == want {
-					return t
-				}
-			}
-		}
-	}
-
-	// 2.5 终局模型：main 分支（人格所在）优先于默认分支。
+	// inject 在两条路径上都要有，形状一致。
 	//
-	// 新模型下「项目 = 人格，main = 该人格的本体设定（me/）」。
-	// 老仓库的默认分支叫 zero（zero-agi 时代的历史遗留），里面装的是
-	// 旧分层 SKILL.md——那不是人格，是检索配置。人格在 main 上。
-	// 所以 main 必须排在 defaultBranch 之前：一个同时有 zero 和 main
-	// 的仓库，人格应该从 main 来；没有 main 的老仓库才退回默认分支。
-	for _, t := range trees {
-		if t.Branch == "main" {
-			return t
-		}
-	}
-
-	// 3. 服务端默认分支。
-	for _, t := range trees {
-		if t.Branch == s.defaultBranch {
-			return t
-		}
-	}
-
-	// 3. 确定性兜底。
-	sorted := append([]*memory.Tree(nil), trees...)
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Branch < sorted[j].Branch })
-	return sorted[0]
+	// 早先只有「不给」那条分支带 inject，成功路径只有 blocks。于是
+	// 「拿不到」有两种意思：inject=false（没 role）和「字段不存在」
+	// （有 role 但一个文件夹都没匹配上）。调用方没法把它们区分开，
+	// 只能靠看 blocks 是否为空来猜。
+	_ = json.NewEncoder(w).Encode(map[string]any{"blocks": blocks, "inject": true})
 }
 
 // serverInfo 是 MCP 的 serverInfo 块。
@@ -1873,7 +1835,12 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			totalBlocks += len(t.Blocks)
-			injectBlocks += len(t.Injectable())
+			// 注入口径与 /identity 一致：按本次调用声明的 role 的 inject 列表算。
+			for _, b := range t.Blocks {
+				if s.injectBlock(caller, b) {
+					injectBlocks++
+				}
+			}
 			docs += t.CountIndexable()
 		}
 		resp["docs_indexed"] = docs
@@ -1953,9 +1920,17 @@ func (s *Server) handleRecall(w http.ResponseWriter, r *http.Request) {
 		req.Limit = 3
 	}
 
-	// 多取一些，权限与挂载过滤后再截断——否则受限凭证的 limit=3
-	// 会因为前 3 条都被过滤掉而返回空，看起来像"搜不到"。
-	hits := s.idxNow().SearchCovered(req.Text, req.Limit*4, req.Floor, recallMinCoverage, s.weightCount, nil)
+	// 召回分两条路，每条路再按配置的 scope 拆成多张榜单。
+	//
+	// 词法路：一次全量打分拿到候选池，再按 scope 分派到各张榜单。
+	// 池子要够大，否则名额在分派前就被文档最多的那一条吃光了——
+	// 而那正是要解决的问题。
+	lanes := s.recallLanesNow()
+	// 每条 lane 自己的候选名额：4 倍 limit 是给权限过滤留余量
+	// （受限凭证的 limit=3 会因前几条被过滤而返回空，看起来像「搜不到」）。
+	perLane := req.Limit * 4
+	pool := perLane * max(1, len(lanes))
+	hits := s.idxNow().SearchCovered(req.Text, pool, req.Floor, config.DefaultMinCoverage, s.weightCount, nil)
 
 	// 语义路：只走词法会让「说同一件事但用词不同」的内容检索不到。
 	//
@@ -1966,70 +1941,43 @@ func (s *Server) handleRecall(w http.ResponseWriter, r *http.Request) {
 	//
 	// 融合用 RRF 按名次，不用分数：两路的尺度不可比（词法分数随语料规模漂，
 	// 语义是余弦相似度）。双路命中自动叠加，这正是想要的形状。
-	type cand struct {
-		addr  string
-		score float64
+	//
+	// 分层用 rrf.Fuser.AddLayeredWeighted：名次在每条 scope 内部各自从 1 起，
+	// 所以几十篇的知识层不必跟十几万篇的会话记录比名次。
+	fuse := rrf.New[string]()
+	quota := laneQuota(lanes, perLane)
+	lexAddrs := make([]string, 0, len(hits))
+	for _, h := range hits {
+		lexAddrs = append(lexAddrs, h.Addr)
 	}
-	rrf := map[string]float64{}
-	for i, h := range hits {
-		rrf[h.Addr] += 1.0 / (60 + float64(i+1))
+	for i, addrs := range assignLanes(lanes, lexAddrs, quota) {
+		fuse.AddWeighted(lanes[i].name, addrs, lanes[i].weight)
 	}
-	for i, vh := range s.semanticSearchAll(req.Text, s.tuningNow(caller).SemanticMinScore) {
-		rrf[vh.ID] += 1.0 / (60 + float64(i+1))
+
+	// 语义路也按 scope 分榜：同一套规则，否则两条路的分层形状不一样，
+	// 融合出来的名次没法解释。
+	semHits := s.semanticSearchAll(req.Text, s.tuningNow(caller).SemanticMinScore)
+	semAddrs := make([]string, 0, len(semHits))
+	for _, vh := range semHits {
+		semAddrs = append(semAddrs, vh.ID)
 	}
-	// 第三路：`main` 分支的文档单独占一路。
-	//
-	// 为什么必须单独一路：索引是全部分支的合集，而 main 上的知识层
-	// （04-names.md / SKILL.md / law/）只有几十篇，同一棵项目树里的
-	// 会话记录有十几万篇。合成一条 list 排名次时，知识层永远排在
-	// 几千名之后，被 limit 截断——等于不存在。
-	//
-	// 实测（2026-12-10，140762 篇，zero 的凭证）：`/recall` 查
-	// 「我的名字是什么」，前 8 条全是 sessions/ 与 thought/，main 上的
-	// 04-names.md 一条都没有；而 `grep 名字 --scope BlackEggAI/zero@main`
-	// 立刻命中它。不是没索引，是没机会排上来。
-	//
-	// 给它自己一条 list 之后，main 里排第 1 的文档拿 1/61——与全局第 1 名
-	// 同分，这才有可能进前几名。这不是「偏好 main」，是让两层的名次
-	// 各自可比：名次的意义本来就只在同一层里成立。
-	//
-	// 代价是第二次 BM25 遍历。复杂度类别不变（本来就是全量打分），
-	// 常数翻一倍；真要压下去得给 main 建子索引，那是另一件事。
-	//
-	// 只走词法、不走语义：main 是**文档层**（写下来的定义与规则），
-	// 检索它靠的是名字对得上；语义那一路是为「换了个说法」准备的，
-	// 那是会话层的问题。
-	mainHits := s.idxNow().SearchCovered(req.Text, req.Limit*4, req.Floor, recallMinCoverage, s.weightCount,
-		func(addr string) bool {
-			_, br, _, ok := memory.SplitID(addr)
-			return ok && br == "main"
-		})
-	for i, h := range mainHits {
-		rrf[h.Addr] += 1.0 / (60 + float64(i+1))
+	semQuota := laneQuota(lanes, perLane)
+	for i, addrs := range assignLanes(lanes, semAddrs, semQuota) {
+		fuse.AddWeighted(lanes[i].name+"+semantic", addrs, lanes[i].weight)
 	}
-	// 按融合分重排，词法命中保留原来的 Matched 供调用方审计。
+
+	// 词法命中保留原来的 Matched 供调用方审计。
 	matchedOf := map[string][]index.Token{}
 	for _, h := range hits {
 		matchedOf[h.Addr] = h.Matched
 	}
-	for _, h := range mainHits {
-		matchedOf[h.Addr] = h.Matched
-	}
-	ranked := make([]cand, 0, len(rrf))
-	for addr, sc := range rrf {
-		ranked = append(ranked, cand{addr: addr, score: sc})
-	}
-	sort.Slice(ranked, func(i, j int) bool {
-		if ranked[i].score != ranked[j].score {
-			return ranked[i].score > ranked[j].score
-		}
-		return ranked[i].addr < ranked[j].addr
-	})
+	ranked := fuse.Result(func(a, b string) bool { return a < b })
 
 	type HitView struct {
 		Addr    string   `json:"addr"`
 		Score   float64  `json:"score"`
 		Matched []string `json:"matched"`
+		Lanes   []string `json:"lanes"`
 	}
 	view := make([]HitView, 0, req.Limit)
 	for _, h := range ranked {
@@ -2043,23 +1991,23 @@ func (s *Server) handleRecall(w http.ResponseWriter, r *http.Request) {
 		// 的命中在权限层被静默丢弃：受限身份把内容写进自己的分支，
 		// read 读得到、log 看得到，recall 却永远无命中——不报错，
 		// 只是搜不到，像一个不会说话的记忆库。
-		proj, br, _, _ := memory.SplitID(h.addr)
+		proj, br, _, _ := memory.SplitID(h.Key)
 		if proj == "" {
-			proj = s.projectOfAddr(h.addr)
+			proj = s.projectOfAddr(h.Key)
 			br = s.defaultBranch
 		}
 		if !s.allowed(caller, proj, br, configBitRead) {
 			continue
 		}
-		virt := s.addrToVirtual(h.addr, br, caller)
+		virt := s.addrToVirtual(h.Key, br, caller)
 		if virt == "" {
 			continue
 		}
-		matched := make([]string, len(matchedOf[h.addr]))
-		for j, m := range matchedOf[h.addr] {
+		matched := make([]string, len(matchedOf[h.Key]))
+		for j, m := range matchedOf[h.Key] {
 			matched[j] = string(m)
 		}
-		view = append(view, HitView{Addr: virt, Score: h.score, Matched: matched})
+		view = append(view, HitView{Addr: virt, Score: h.Score, Matched: matched, Lanes: fuse.Routes(h.Key)})
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -2963,6 +2911,10 @@ func (s *Server) execStatement(line string, v Viewer, c Caller) (TermResult, err
 		if hasLiteral != "" && pool < hasLiteralPool {
 			pool = hasLiteralPool
 		}
+		// 候选池按 lane 数放大：每条 lane 要有机会填满自己的名额，
+		// 否则文档最多的 catch-all 会在分派前就把池子吃光。
+		recallLanes := s.recallLanesNow()
+		pool *= max(1, len(recallLanes))
 		hits := idxNow.SearchCoveredReal(query, pool, 0, tn.MinCoverage, s.weightCount, func(addr string) bool {
 			return allowedHit(addr) && scopeMatch(addr) && windowMatch(addr)
 		}, s.realWordFuncFor(tn.Frag))
@@ -2999,45 +2951,59 @@ func (s *Server) execStatement(line string, v Viewer, c Caller) (TermResult, err
 		}
 		hits = permHits
 		{
-			const rrfK = 60.0
-			rrf := make(map[string]float64, len(hits)*2)
+			// 与 handleRecall 同一套：按配置的 scope 拆榜，统一 RRF 融合。
+			//
+			// 此前这里是另一份手写实现（两路、无分层），而 HTTP 热路径
+			// 是第三份（三路、main 硬编码）。同一个「recall」在两个入口
+			// 给出不同的名次，而调用方无从知道该信哪个。
+			lanes := recallLanes
+			fuse := rrf.New[string]()
 			byAddr := make(map[string]index.Hit, len(hits))
-			for i, h := range hits {
-				rrf[h.Addr] += 1.0 / (rrfK + float64(i+1))
+			for _, h := range hits {
 				byAddr[h.Addr] = h
 			}
+			lexAddrs := make([]string, 0, len(hits))
+			for _, h := range hits {
+				lexAddrs = append(lexAddrs, h.Addr)
+			}
+			perLane := max(tn.RecallPool, len(lexAddrs)/max(1, len(lanes)))
+			quota := laneQuota(lanes, perLane)
+			for i, addrs := range assignLanes(lanes, lexAddrs, quota) {
+				fuse.AddWeighted(lanes[i].name, addrs, lanes[i].weight)
+			}
 			vHits := s.semanticSearchAll(query, tn.SemanticMinScore)
-			for i, vh := range vHits {
-				if _, ok := rrf[vh.ID]; !ok {
-					if !scopeMatch(vh.ID) || !windowMatch(vh.ID) {
-						continue
-					}
-					proj, br, _, okP := memory.SplitID(vh.ID)
-					if !okP {
-						proj = s.projectOfAddr(vh.ID)
-						br = s.defaultBranch
-					}
-					if !s.allowed(c, proj, br, configBitRead) {
-						continue
-					}
-					// 只登记「权限放行」的新地址，与词法路同一套过滤。
+			// 语义路先过一遍权限/scope/时间窗，再分榜：没放行的条目
+			// 不能占掉某条 lane 的名额，否则受限凭证看到的是「榜单
+			// 被看不见的东西占满」——看起来像搜不到。
+			vAddrs := make([]string, 0, len(vHits))
+			for _, vh := range vHits {
+				if !scopeMatch(vh.ID) || !windowMatch(vh.ID) {
+					continue
+				}
+				proj, br, _, okP := memory.SplitID(vh.ID)
+				if !okP {
+					proj = s.projectOfAddr(vh.ID)
+					br = s.defaultBranch
+				}
+				if !s.allowed(c, proj, br, configBitRead) {
+					continue
+				}
+				if _, seen := byAddr[vh.ID]; !seen {
 					byAddr[vh.ID] = index.Hit{Addr: vh.ID}
 				}
-				rrf[vh.ID] += 1.0 / (rrfK + float64(i+1))
+				vAddrs = append(vAddrs, vh.ID)
 			}
-			fused := make([]index.Hit, 0, len(rrf))
-			for addr, sc := range rrf {
-				h := byAddr[addr]
-				h.Addr = addr
-				h.Score = sc
+			vQuota := laneQuota(lanes, perLane)
+			for i, addrs := range assignLanes(lanes, vAddrs, vQuota) {
+				fuse.AddWeighted(lanes[i].name+"+semantic", addrs, lanes[i].weight)
+			}
+			fused := make([]index.Hit, 0, fuse.Len())
+			for _, res := range fuse.Result(func(a, b string) bool { return a < b }) {
+				h := byAddr[res.Key]
+				h.Addr = res.Key
+				h.Score = res.Score
 				fused = append(fused, h)
 			}
-			sort.Slice(fused, func(i, j int) bool {
-				if fused[i].Score != fused[j].Score {
-					return fused[i].Score > fused[j].Score
-				}
-				return fused[i].Addr < fused[j].Addr
-			})
 			hits = fused
 			fusedScores = true
 		}
@@ -4356,8 +4322,11 @@ func (s *Server) Report(w io.Writer, c Caller) {
 		}
 		fmt.Fprintf(w, "\n=== %s ===\n", t.Project)
 		for _, b := range t.Blocks {
+			// 注入判据是本次调用声明的 role 的 inject 列表（见 injectBlock）：
+			// 同一个块，对这个 role 是 inject，对另一个只是 index。
+			// 没声明 role 时这里一个 inject 都不会有——那就是真实情况。
 			tag := "index"
-			if b.Injectable() {
+			if s.injectBlock(c, b) {
 				tag = "inject"
 			}
 			if v := c.Mount.ToVirtual(b.Project, b.Branch, b.Path); v != "" {

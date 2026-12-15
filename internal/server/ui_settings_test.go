@@ -17,6 +17,7 @@ const realisticConfig = `# 本机的 zero-memcp 配置
 
 [server]
 data     = "/Users/x/.zero-memcp/data"
+default_branch = "zero"
 listen   = "127.0.0.1:1729"
 endpoint = "hostA"          # 出现在 synclog 里，短名更好读
 

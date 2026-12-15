@@ -36,6 +36,7 @@ func TestAutoSyncE2E(t *testing.T) {
 	cfg := fmt.Sprintf(`
 [server]
 data = %q
+default_branch = "zero"
 
 [commit]
 interval = "100ms"
@@ -215,6 +216,7 @@ func TestSyncConflictNotSilent(t *testing.T) {
 	cfg := fmt.Sprintf(`
 [server]
 data = %q
+default_branch = "zero"
 
 [sync]
 interval = "200ms"

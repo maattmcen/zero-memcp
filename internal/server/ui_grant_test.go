@@ -31,12 +31,12 @@ func testCaller(t *testing.T, cap string, mount []auth.MountPoint, gated string)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Caller{User: "zero", Cap: cap, Mount: NewMount(mount, "zero"), JTI: jti, Gated: gated}
+	return Caller{User: "zero", Cap: cap, Mount: mustMount(mount), JTI: jti, Gated: gated}
 }
 
 func TestGatedBitIsDeniedUntilGranted(t *testing.T) {
 	srv, _ := newWebUIServer(t)
-	c := testCaller(t, "rw", []auth.MountPoint{{Project: "proj", At: "/", Cap: "rw"}}, "w")
+	c := testCaller(t, "rw", []auth.MountPoint{{Project: "proj", At: "/", Branch: "zero", Cap: "rw"}}, "w")
 
 	if srv.allowed(c, "proj", "zero", configBitWrite) {
 		t.Fatal("a gated bit must be denied before a grant exists")
@@ -64,7 +64,7 @@ func TestGatedBitIsDeniedUntilGranted(t *testing.T) {
 
 func TestGrantExpirationAndCredentialRevocation(t *testing.T) {
 	srv, dataDir := newWebUIServer(t)
-	c := testCaller(t, "rw", []auth.MountPoint{{Project: "proj", At: "/", Cap: "rw"}}, "w")
+	c := testCaller(t, "rw", []auth.MountPoint{{Project: "proj", At: "/", Branch: "zero", Cap: "rw"}}, "w")
 
 	if err := srv.grants.Grant(auth.Grant{
 		JTI: c.JTI, Project: "proj", Branch: "zero", Cap: "w",
@@ -99,7 +99,7 @@ func TestGrantExpirationAndCredentialRevocation(t *testing.T) {
 
 func TestGrantCannotElevateCapability(t *testing.T) {
 	srv, _ := newWebUIServer(t)
-	c := testCaller(t, "r", []auth.MountPoint{{Project: "proj", At: "/", Cap: "r"}}, "w")
+	c := testCaller(t, "r", []auth.MountPoint{{Project: "proj", At: "/", Branch: "zero", Cap: "r"}}, "w")
 	if err := srv.grants.Grant(auth.Grant{
 		JTI: c.JTI, Project: "proj", Branch: "zero", Cap: "w",
 		GrantedBy: "test-human",
@@ -164,7 +164,7 @@ func TestWebUIMintAndGrantRequiresRecordedGrantPolicy(t *testing.T) {
 	}
 	if err := auth.SaveTokenRecord(srv.dataDir, auth.TokenRecord{
 		Name: "plain", JTI: plainJTI, Sub: "zero", Cap: "rw", CapRecorded: true,
-		Mount: []auth.MountPoint{{Project: "proj", At: "/", Cap: "rw"}}, MountRecorded: true,
+		Mount: []auth.MountPoint{{Project: "proj", At: "/", Branch: "zero", Cap: "rw"}}, MountRecorded: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +216,7 @@ func TestGrantRejectsBitsTheCredentialCannotUse(t *testing.T) {
 	}
 
 	// cap has no w: a grant cannot invent a capability.
-	noW := save("no-w", "r", "w", []auth.MountPoint{{Project: "proj", At: "/", Cap: "r"}})
+	noW := save("no-w", "r", "w", []auth.MountPoint{{Project: "proj", At: "/", Branch: "zero", Cap: "r"}})
 	if code, body := grant(noW, "proj", "zero", "w"); code != http.StatusBadRequest {
 		t.Fatalf("gated bit outside cap must be refused, got %d %s", code, body)
 	} else if !strings.Contains(body, "exceeds credential cap") {
@@ -224,13 +224,13 @@ func TestGrantRejectsBitsTheCredentialCannotUse(t *testing.T) {
 	}
 
 	// Nothing is gated on this credential: there is no gate to open.
-	plain := save("plain", "rw", "", []auth.MountPoint{{Project: "proj", At: "/", Cap: "rw"}})
+	plain := save("plain", "rw", "", []auth.MountPoint{{Project: "proj", At: "/", Branch: "zero", Cap: "rw"}})
 	if code, body := grant(plain, "proj", "zero", "w"); code != http.StatusBadRequest {
 		t.Fatalf("credential with no gated bits must refuse grants, got %d %s", code, body)
 	}
 
 	// A bit that is gated but not being held back cannot be "released" either.
-	rx := save("rx", "rwx", "x", []auth.MountPoint{{Project: "proj", At: "/", Cap: "rwx"}})
+	rx := save("rx", "rwx", "x", []auth.MountPoint{{Project: "proj", At: "/", Branch: "zero", Cap: "rwx"}})
 	if code, body := grant(rx, "proj", "zero", "w"); code != http.StatusBadRequest {
 		t.Fatalf("granting an ungated bit must be refused, got %d %s", code, body)
 	} else if !strings.Contains(body, "not gated") {
@@ -238,7 +238,7 @@ func TestGrantRejectsBitsTheCredentialCannotUse(t *testing.T) {
 	}
 
 	// Project outside the mount table.
-	mounted := save("mounted", "rw", "w", []auth.MountPoint{{Project: "proj", At: "/", Cap: "rw"}})
+	mounted := save("mounted", "rw", "w", []auth.MountPoint{{Project: "proj", At: "/", Branch: "zero", Cap: "rw"}})
 	if code, body := grant(mounted, "other", "zero", "w"); code != http.StatusBadRequest {
 		t.Fatalf("project outside the mount table must be refused, got %d %s", code, body)
 	} else if !strings.Contains(body, "mount table") {
@@ -252,7 +252,7 @@ func TestGrantRejectsBitsTheCredentialCannotUse(t *testing.T) {
 	}
 
 	// Mount cap narrower than the requested bit.
-	narrow := save("narrow", "rwx", "rx", []auth.MountPoint{{Project: "proj", At: "/", Cap: "r"}})
+	narrow := save("narrow", "rwx", "rx", []auth.MountPoint{{Project: "proj", At: "/", Branch: "zero", Cap: "r"}})
 	if code, body := grant(narrow, "proj", "zero", "x"); code != http.StatusBadRequest {
 		t.Fatalf("bit above the mount cap must be refused, got %d %s", code, body)
 	} else if !strings.Contains(body, "mount cap") {
@@ -279,7 +279,7 @@ func TestGrantRejectsBitsTheCredentialCannotUse(t *testing.T) {
 // or write, independently and temporarily.
 func TestGrantOpensOnlyTheBitsItNames(t *testing.T) {
 	srv, _ := newWebUIServer(t)
-	c := testCaller(t, "rwx", []auth.MountPoint{{Project: "proj", At: "/", Cap: "rwx"}}, "rwx")
+	c := testCaller(t, "rwx", []auth.MountPoint{{Project: "proj", At: "/", Branch: "zero", Cap: "rwx"}}, "rwx")
 
 	for _, tc := range []struct {
 		name string
@@ -358,6 +358,7 @@ func newWebUIServerWithGuest(t *testing.T) (*Server, string) {
 	cfg := `
 [server]
 data = "__DATA__"
+default_branch = "zero"
 
 [[user]]
 name = "zero"

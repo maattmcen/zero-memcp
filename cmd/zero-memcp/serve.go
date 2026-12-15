@@ -157,23 +157,11 @@ func runServe(args []string) int {
 	}
 	setupOnly := cfgPth != "" && !fileExists(cfgPth)
 
-	// 引导模式下的默认分支必须与将来写出的配置一致。
-	//
-	// 这里写死 "main" 而不是交给内置默认（那是历史遗留的 "zero"）：
-	// 引导生成的配置里写着 default_branch = "main"，而服务在引导完成前
-	// 就已经用它决定address 前缀。两边不一致时，用户填完表写下的
-	// 第一条记忆会落到另一条分支上。
-	setupBranch := ""
-	if setupOnly {
-		setupBranch = "main"
-	}
-
 	cfg := server.Config{
 		DataDir:       data,
 		SetupOnly:     setupOnly,
 		ConfigFile:    cfgPth,
 		DefaultBranch: branch,
-		SetupBranch:   setupBranch,
 		Endpoint:      *endpoint,
 		WeightsDir:    wDir,
 	}

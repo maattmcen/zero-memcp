@@ -19,7 +19,11 @@ type Block struct {
 	Branch string
 	// Path 是树内路径，例如 "2026-10-29/225550-local.md"。
 	Path string
-	// Rule 为真表示这条是规则（tree entry 的 100755 位），每轮注入系统提示。
+	// Rule 为真表示这条是规则（tree entry 的 100755 位）。
+	//
+	// 它**不再是**注入判据：/identity 现在按 role 的 inject 文件夹选块。
+	// 这个位只保留为历史事实（Report 会标出它），因为改权限位是
+	// 「主人在 git 里管宪法」时期唯一的入口，删了会让旧仓库读不出原意。
 	// 为假表示是普通内容，只进倒排索引。
 	Rule bool
 	// Size 是字节数。
@@ -72,7 +76,10 @@ func (b Block) Addr() string { return b.Project + "/" + b.Path }
 // 而症状是「recall 搜出来的内容是另一个分支的」，且完全不报错。
 func (b Block) ID() string { return MakeID(b.Project, b.Branch, b.Path) }
 
-// Injectable 报告它是否每轮注入系统提示。
+// Injectable 报告它是否被 git 的 100755 位标为规则。
+//
+// 注意：注入判据已经是 role 的 inject 列表（见 server.injectBlock），
+// 这里只回答「仓库里这个位是什么」。
 func (b Block) Injectable() bool { return b.Rule }
 
 // Indexable 报告它是否进倒排索引。

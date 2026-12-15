@@ -74,6 +74,10 @@ func TestSemanticCatchUpSkippedWhileInitialIndexBuilds(t *testing.T) {
 	// 留一个未关的通道，所以必须保证**先**放它再 Close：t.Cleanup 后进先出，
 	// 因此先注册 Close、后注册 release。
 	t.Cleanup(func() { _ = srv.Close() })
+	// 索引是后台建的（[index] async 默认开）：先等它建完，否则语义
+	// 拿到的是一棵空树。本测试下面要自己接管 indexBuildDone，
+	// 所以这一步必须在接管之前。
+	waitIndexReady(t, srv)
 	waitForSemanticReady(t, srv)
 
 	// 清掉缓存并摘掉内存索引：这样"下一轮追平"必然要重新嵌入全部 n 片。

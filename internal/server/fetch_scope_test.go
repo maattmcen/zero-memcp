@@ -62,6 +62,7 @@ func TestFetchTakesOnlyConfiguredBranches(t *testing.T) {
 	cfg := fmt.Sprintf(`
 [server]
 data = %q
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -176,6 +177,7 @@ func TestFetchTakesEveryConfiguredBranch(t *testing.T) {
 	cfg := fmt.Sprintf(`
 [server]
 data = %q
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -239,6 +241,7 @@ func TestFetchWithoutConfiguredBranchesFailsLoudly(t *testing.T) {
 	cfg := `
 [server]
 data = "__DATA__"
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -301,6 +304,7 @@ func TestFetchRefusesPushOnlyRemote(t *testing.T) {
 	cfg := `
 [server]
 data = "__DATA__"
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -446,6 +450,7 @@ func TestFetchPrunesTrackingRefsOutsideScope(t *testing.T) {
 		cfg := fmt.Sprintf(`
 [server]
 data = %q
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -560,6 +565,7 @@ func TestSyncReportMarksOutOfScopeBranches(t *testing.T) {
 	cfg := fmt.Sprintf(`
 [server]
 data = %q
+default_branch = "zero"
 
 [[user]]
 name = "zero"

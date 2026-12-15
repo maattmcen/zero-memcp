@@ -32,6 +32,7 @@ func TestGitPushSnapshotsDirtyWorkLayer(t *testing.T) {
 	cfg := fmt.Sprintf(`
 [server]
 data = %q
+default_branch = "zero"
 
 [commit]
 interval = "0s"
@@ -139,6 +140,7 @@ func TestLazyCommitRecordsHeadSoItIsNotSeenAsExternal(t *testing.T) {
 	cfg := fmt.Sprintf(`
 [server]
 data = %q
+default_branch = "zero"
 
 [commit]
 interval = "0s"

@@ -11,13 +11,6 @@ import (
 	"github.com/open-mcp-ai/zero-memcp/internal/wordgraph"
 )
 
-// relatedPerWord 是每个查询词最多带出的联想词个数。
-//
-// 8 是个经验折中：实测「装鱼」的前 8 个邻居已经把整件事的
-// 关键概念覆盖住（违规/骂人/吧务/鱼），再多就开始出现「是」、
-// 「的」这类被 idf 加权压得不够的低信息词。
-const relatedPerWord = 8
-
 // stripNoGraphFlag 摘掉 --no-graph，返回剩余串与是否禁用联想。
 //
 // 为什么要一个开关：「关掉联想」是调用方的正当需求（它只要地址、

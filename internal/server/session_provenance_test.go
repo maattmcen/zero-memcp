@@ -20,6 +20,7 @@ func TestSessionRecordedInPathButNotDeduped(t *testing.T) {
 	s, _ := newTestServer(t, `
 [server]
 data = "."
+default_branch = "zero"
 
 [[project]]
 name = "notes"
@@ -75,6 +76,7 @@ func TestNoSessionWriteStaysOutOfSessions(t *testing.T) {
 	s, _ := newTestServer(t, `
 [server]
 data = "."
+default_branch = "zero"
 
 [[project]]
 name = "notes"
@@ -104,6 +106,7 @@ func TestSessionIDMustBeAPathSegment(t *testing.T) {
 	s, _ := newTestServer(t, `
 [server]
 data = "."
+default_branch = "zero"
 
 [[project]]
 name = "notes"

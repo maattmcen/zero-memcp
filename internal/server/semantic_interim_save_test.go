@@ -73,6 +73,8 @@ func TestSemanticInterimSaveSurvivesAbort(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer srv.Close()
+	// 索引是后台建的（[index] async 默认开），先等它建完再等语义。
+	waitIndexReady(t, srv)
 	waitForSemanticReady(t, srv)
 
 	// 起点：缓存目录里应该已经有一份完整结果。

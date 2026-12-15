@@ -7,11 +7,20 @@ import (
 	"github.com/open-mcp-ai/zero-memcp/internal/memory"
 )
 
+// mustMount 构造挂载表；构造失败说明测试自己写错了，直接 panic。
+func mustMount(points []auth.MountPoint) *Mount {
+	m, err := NewMount(points)
+	if err != nil {
+		panic(err)
+	}
+	return m
+}
+
 func testMount() *Mount {
-	return NewMount([]auth.MountPoint{
+	return mustMount([]auth.MountPoint{
 		{Project: "blackegg/me", At: "/", Branch: "zero"},
 		{Project: "shared/common", At: "/shared", Branch: "zero"},
-	}, "zero")
+	})
 }
 
 func TestMountToReal(t *testing.T) {
@@ -66,10 +75,10 @@ func TestMountToVirtual(t *testing.T) {
 
 // 同一个仓库挂两个分支：这是「同时读写不同分支」的核心。
 func TestMountSameRepoTwoBranches(t *testing.T) {
-	m := NewMount([]auth.MountPoint{
+	m := mustMount([]auth.MountPoint{
 		{Project: "daily", At: "/", Branch: "chat", Cap: "rw"},
 		{Project: "daily", At: "/main", Branch: "zero", Cap: "r"},
-	}, "zero")
+	})
 
 	// 根挂 另一条分支
 	p, br, path, err := m.ToReal("2026-10-30/a.md")
@@ -99,7 +108,7 @@ func TestMountSameRepoTwoBranches(t *testing.T) {
 
 // 没有根挂载时，表外路径必须报错，绝不猜。
 func TestMountNoRootRejects(t *testing.T) {
-	m := NewMount([]auth.MountPoint{{Project: "blackegg/me", At: "/me"}}, "zero")
+	m := mustMount([]auth.MountPoint{{Project: "blackegg/me", At: "/me", Branch: "zero"}})
 	if _, _, _, err := m.ToReal("elsewhere/x.md"); err == nil {
 		t.Fatal("表外路径应报错")
 	}
@@ -109,21 +118,29 @@ func TestMountNoRootRejects(t *testing.T) {
 }
 
 // 空挂载表 = 全命名空间，两端都不改写。
+//
+// 注意 ToVirtual 的第三件事：分支信息只要存在就必须写进地址。
+// 「不改写」说的是映射（没有挂载项要翻译），不是「把分支藏起来」。
 func TestMountEmptyPassthrough(t *testing.T) {
 	var m *Mount
 	if !m.Empty() {
 		t.Fatal("nil 应视为空")
 	}
-	if got := m.ToVirtual("a/b", "zero", "c.md"); got != "a/b/c.md" {
-		t.Errorf("空表应原样返回，得到 %q", got)
+	// 有分支 → 地址带 @branch，这条路径上没有挂载项可查。
+	if got := m.ToVirtual("a/b", "zero", "c.md"); got != "a/b@zero:c.md" {
+		t.Errorf("空表 + 有分支时应写成 proj@branch:path，得到 %q", got)
 	}
-	if !m.Visible("anything", "zero") {
+	// 没有分支 → 没有可写的东西，原样返回。
+	if got := m.ToVirtual("a/b", "", "c.md"); got != "a/b/c.md" {
+		t.Errorf("空表 + 无分支时应原样返回，得到 %q", got)
+	}
+	if !m.Visible("anything", "whatever") {
 		t.Error("空表应全部可见")
 	}
 }
 
 func TestMountVisible(t *testing.T) {
-	m := NewMount([]auth.MountPoint{{Project: "blackegg/me", At: "/", Branch: "zero"}}, "zero")
+	m := mustMount([]auth.MountPoint{{Project: "blackegg/me", At: "/", Branch: "zero"}})
 	if !m.Visible("blackegg/me", "zero") {
 		t.Error("表内 (项目,分支) 应可见")
 	}
@@ -160,11 +177,13 @@ func TestMountRoundTrip(t *testing.T) {
 func TestMountToVirtualKeepsNonDefaultBranch(t *testing.T) {
 	var m *Mount // 空表 = 全命名空间
 
-	if got := m.ToVirtual("proj", "zero", "a/b.md"); got != "proj/a/b.md" {
-		t.Errorf("默认分支不该带前缀，得到 %q", got)
+	// 有分支就必须写出来：以前「等于默认分支」也省略，于是同一个地址
+	// 在不同配置下指向不同分支——短一点，代价是读回来时得再猜一次。
+	if got := m.ToVirtual("proj", "zero", "a/b.md"); got != "proj@zero:a/b.md" {
+		t.Errorf("带分支的地址必须带 @branch:，得到 %q", got)
 	}
 	if got := m.ToVirtual("proj", "", "a/b.md"); got != "proj/a/b.md" {
-		t.Errorf("空 branch 按默认分支处理，得到 %q", got)
+		t.Errorf("没有分支信息时不写 @branch，得到 %q", got)
 	}
 	if got := m.ToVirtual("proj", "main", "a/b.md"); got != "proj@main:a/b.md" {
 		t.Errorf("非默认分支必须带 @branch:，得到 %q", got)

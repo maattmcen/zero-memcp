@@ -26,6 +26,7 @@ func newWebUIServer(t *testing.T) (*Server, string) {
 	cfg := `
 [server]
 data = "__DATA__"
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -296,6 +297,7 @@ func TestSinglePortAlwaysServesAdminSurface(t *testing.T) {
 	cfg := `
 [server]
 data = "__DATA__"
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -342,6 +344,7 @@ func TestMultiPortWithoutExplicitWebUIAssignsToFirstPort(t *testing.T) {
 	cfg := `
 [server]
 data = "__DATA__"
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -396,6 +399,7 @@ func TestMultiPortExplicitWebUIIsolation(t *testing.T) {
 	cfg := `
 [server]
 data = "__DATA__"
+default_branch = "zero"
 
 [[user]]
 name = "zero"

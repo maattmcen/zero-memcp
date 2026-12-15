@@ -41,7 +41,7 @@ func TestCascadeRevocation(t *testing.T) {
 		Exp:    time.Now().Add(time.Hour).Unix(),
 		JTI:    cJTI,
 		Parent: pJTI,
-		Mount:  []auth.MountPoint{{Project: "blackegg/me", At: "/"}},
+		Mount:  []auth.MountPoint{{Project: "blackegg/me", At: "/", Branch: "zero"}},
 	})
 	if err != nil {
 		t.Fatal(err)

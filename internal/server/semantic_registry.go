@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 
 	"github.com/open-mcp-ai/zero-memcp/internal/embed"
+	"github.com/open-mcp-ai/zero-memcp/internal/rrf"
 	"github.com/open-mcp-ai/zero-memcp/internal/vecindex"
 )
 
@@ -227,24 +228,21 @@ func (s *Server) semanticSearchAll(query string, floor float64) []vecindex.Hit {
 // 输入是各路自己的排序（互不可比的分数），输出是按融合分排序的列表。
 // 返回值里的 Score 是融合分，**不是相似度**——调用方不应对它设阈值，
 // 阈值判定必须发生在各路内部（那才是同一空间内的比较）。
+//
+// 融合本身走 internal/rrf：常数 k 与打分公式全项目只有一处定义。
 func mergeRRF(lists [][]vecindex.Hit) []vecindex.Hit {
-	const k = 60.0
-	score := map[string]float64{}
+	fuse := rrf.New[string]()
 	for _, list := range lists {
+		ids := make([]string, len(list))
 		for i, h := range list {
-			score[h.ID] += 1.0 / (k + float64(i+1))
+			ids[i] = h.ID
 		}
+		fuse.Add("", ids)
 	}
-	out := make([]vecindex.Hit, 0, len(score))
-	for id, sc := range score {
-		out = append(out, vecindex.Hit{ID: id, Score: float32(sc)})
+	out := make([]vecindex.Hit, 0, fuse.Len())
+	for _, res := range fuse.Result(func(a, b string) bool { return a < b }) {
+		out = append(out, vecindex.Hit{ID: res.Key, Score: float32(res.Score)})
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Score != out[j].Score {
-			return out[i].Score > out[j].Score
-		}
-		return out[i].ID < out[j].ID
-	})
 	return out
 }
 

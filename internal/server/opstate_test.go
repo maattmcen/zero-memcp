@@ -85,6 +85,7 @@ func newServerAt(t *testing.T, dataDir string) *Server {
 	cfg := `
 [server]
 data = ` + tomlPath(dataDir) + `
+default_branch = "zero"
 
 [[user]]
 name = "zero"

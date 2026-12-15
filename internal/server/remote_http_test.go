@@ -33,6 +33,7 @@ func TestHTTPPushThroughServerVerbs(t *testing.T) {
 	cfg := fmt.Sprintf(`
 [server]
 data = %q
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -113,6 +114,7 @@ func TestRemoteCredentialKindMustMatchScheme(t *testing.T) {
 	base := `
 [server]
 data = "/tmp/d"
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -205,6 +207,7 @@ func TestLocalPathRemoteFetchAndPush(t *testing.T) {
 	cfg := fmt.Sprintf(`
 [server]
 data = %q
+default_branch = "zero"
 
 [[user]]
 name = "zero"

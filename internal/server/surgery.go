@@ -1074,12 +1074,15 @@ func (s *Server) execReset(rest string, c Caller) (string, error) {
 	return msg, nil
 }
 
-// execChmod 改一个块的模式位：rule（注入系统提示）或 content（普通内容）。
+// execChmod 改一个块的模式位：rule（git 的 100755）或 content（100644）。
 //
-// 为什么需要它：`write` 与 `put` 只能写内容块——规则位写不进去。
-// 于是「把一条笔记提升为法则」这件事只能靠外部 git 改 100755，
-// 而那要求人先 clone、再 chmod、再 push。规则位决定「什么进系统提示」，
-// 它不该是命令行之外能力。
+// 这个位**不再是**注入判据——注入现在由 role 的 inject 文件夹点名
+// （见 server.injectBlock 与 role put --inject）。保留它是因为旧仓库里
+// 已经有一批 100755 的块，「主人在 git 里管宪法」的时期有过这个含义，
+// 删掉位就是删掉那些仓库的原文意思（Report 还会把它标出来）。
+//
+// 为什么还需要它：`write` 与 `put` 只能写内容块——规则位写不进去。
+// 要改这个位只能靠外部 git，那要求人先 clone、再 chmod、再 push。
 func (s *Server) execChmod(rest string, c Caller, defaultBranch string) (string, error) {
 	if err := s.requireRoot(c); err != nil {
 		return "", err

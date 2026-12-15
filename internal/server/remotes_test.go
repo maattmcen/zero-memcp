@@ -43,6 +43,7 @@ func newRemoteServer(t *testing.T) (srv *Server, dataDir, remoteDir string) {
 	cfg := `
 [server]
 data = "__DATA__"
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -194,7 +195,7 @@ func TestRemoteOpsRespectProjectVisibility(t *testing.T) {
 		Sub:   "limited",
 		Name:  "node-ltd",
 		Cap:   "rw",
-		Mount: []auth.MountPoint{{Project: "blackegg/other", At: "/"}},
+		Mount: []auth.MountPoint{{Project: "blackegg/other", At: "/", Branch: "zero"}},
 	})
 
 	if _, err := callMCP(t, srv, tok, "remote blackegg/me"); err == nil {

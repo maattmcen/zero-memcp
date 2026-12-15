@@ -14,6 +14,7 @@ import (
 
 	"github.com/open-mcp-ai/zero-memcp/internal/auth"
 	"github.com/open-mcp-ai/zero-memcp/internal/gitstore"
+	"github.com/open-mcp-ai/zero-memcp/internal/memory"
 )
 
 func newTestServer(t *testing.T, tomlContent string) (*Server, string) {
@@ -24,6 +25,7 @@ func newTestServer(t *testing.T, tomlContent string) (*Server, string) {
 		tomlContent = `
 [server]
 data = "` + filepath.ToSlash(dataDir) + `"
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -239,7 +241,9 @@ func TestWriteReadEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("put: %v", err)
 	}
-	if !strings.HasPrefix(res, "ok daily/") {
+	// 地址现在一定带 @branch:（daily@zero:…）：以前等于默认分支时省略，
+	// 于是「写出来的地址」和「读回来时猜的分支」是两件事。
+	if !strings.HasPrefix(res, "ok daily@zero:") {
 		t.Fatalf("put 返回异常: %s", res)
 	}
 	// 契约：`ok ` 之后的第一个词就是地址，括号里是上下文（落点提示 / base）。
@@ -329,19 +333,36 @@ mode  = "rwxr-xr-x"
 	}
 }
 
-// 规则位注入：100755 的条目每轮注入系统提示，100644 的不注入。
-func TestRuleBitInjectedIntoSystem(t *testing.T) {
+// 注入判据是 role 的 inject 文件夹，不再是 git 的 100755 位。
+//
+// 755 那套把「谁能看」和「放在哪」绑死了：文件自己声明自己是宪法，
+// 实例方无法按分身区分。切到 role 之后，同一个块对这个 role 注入、
+// 对那个不注入，且注入的文件夹由 role 点名。
+func TestRoleInjectSelectsFolders(t *testing.T) {
 	dataDir := t.TempDir()
 	r, err := gitstore.Init(filepath.Join(dataDir, "repos", "me.git"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = r.Write("zero", "rules/01.md", []byte("我是 Zero\n"), gitstore.ModeRule)
+	// 两个块都是普通内容（100644）：注入与否只由 role 的 inject 决定。
+	_ = r.Write("zero", "rules/01.md", []byte("我是 Zero\n"), gitstore.ModeContent)
 	_ = r.Write("zero", "notes/01.md", []byte("普通的笔记\n"), gitstore.ModeContent)
 	_, _ = r.Commit("zero", "init")
 
+	cfg := `
+[server]
+data = "` + filepath.ToSlash(dataDir) + `"
+
+[[user]]
+name = "zero"
+root = true
+`
+	if err := osWrite(filepath.Join(dataDir, "zero-memcp.toml"), cfg); err != nil {
+		t.Fatal(err)
+	}
 	srv, err := New(Config{
 		DataDir:       dataDir,
+		ConfigFile:    filepath.Join(dataDir, "zero-memcp.toml"),
 		DefaultBranch: "zero",
 		Listen:        "127.0.0.1:0",
 		IndexEnabled:  true,
@@ -351,8 +372,25 @@ func TestRuleBitInjectedIntoSystem(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = srv.Close() })
 
+	// 建一个注入 rules/ 的 role，绑给 me-agent。
+	rootTok := mintToken(t, dataDir, "zero")
+	if err := auth.SaveTokenRecord(dataDir, auth.TokenRecord{
+		JTI: "jti-me", Name: "me-agent", Sub: "zero",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, e := rawTerm(t, srv, rootTok, `role put persona me@zero r --inject me@zero:rules`, nil); e != "" {
+		t.Fatalf("role put 失败: %s", e)
+	}
+	if _, e := rawTerm(t, srv, rootTok, "role bind persona me-agent", nil); e != "" {
+		t.Fatalf("role bind 失败: %s", e)
+	}
+	tok := mintRestricted(t, dataDir, auth.Claims{Sub: "zero", Name: "me-agent", Cap: "rwx"})
+
 	req := httptest.NewRequest(http.MethodGet, "/identity", nil)
 	req.RemoteAddr = "127.0.0.1:12345"
+	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set("X-Memcp-Role", "persona")
 	rec := httptest.NewRecorder()
 	srv.handleIdentity(rec, req)
 
@@ -366,18 +404,33 @@ func TestRuleBitInjectedIntoSystem(t *testing.T) {
 		t.Fatalf("解析响应: %v", err)
 	}
 
-	// 规则块必须在
+	// role 点名的 rules/ 必须注入
 	foundRule := false
 	for _, b := range resp.Blocks {
-		if b.Addr == "me/rules/01.md" && strings.Contains(b.Text, "我是 Zero") {
+		if b.Addr == "me@zero:rules/01.md" && strings.Contains(b.Text, "我是 Zero") {
 			foundRule = true
 		}
-		if b.Addr == "me/notes/01.md" {
-			t.Fatal("普通内容不该被注入进系统提示")
+		if b.Addr == "me@zero:notes/01.md" {
+			t.Fatal("inject 没点名的文件夹不该被注入")
 		}
 	}
 	if !foundRule {
-		t.Fatal("规则块未被注入")
+		t.Fatal("role 点名的文件夹未被注入")
+	}
+
+	// 同一个凭证不声明 role：什么都不注入。
+	req2 := httptest.NewRequest(http.MethodGet, "/identity", nil)
+	req2.RemoteAddr = "127.0.0.1:12345"
+	req2.Header.Set("Authorization", "Bearer "+tok)
+	rec2 := httptest.NewRecorder()
+	srv.handleIdentity(rec2, req2)
+	// 断言结构：同一张凭证，声明 role 时给出规则块，不声明时给出空表 +
+	// inject=false。两条一起才说明「注入由 role 开关」，而不是「某句话
+	// 没出现在正文里」——后者在响应格式变化后会永远成立。
+	noRole := parseIdentity(t, rec2.Body.String())
+	if len(noRole.Blocks) != 0 || noRole.Inject {
+		t.Fatalf("不声明 role 应得到 0 块 / inject=false，实际 %d 块 / inject=%v: %s",
+			len(noRole.Blocks), noRole.Inject, rec2.Body.String())
 	}
 }
 
@@ -453,8 +506,15 @@ mode  = "rwx------"
 	tok := mintToken(t, dataDir, "zero")
 
 	// put 只进工作层，不自动推进分支。
-	_, _ = callMCP(t, srv, tok, "put -- 1")
-	_, _ = callMCP(t, srv, tok, "put -- 2")
+	//
+	// 显式写分支：这个仓库是刚 Ensure 出来的，HEAD 还是 unborn，
+	// 而这条测试的配置里也没写 default_branch。想写哪条分支就得说——
+	// 服务端不再替任何人选一个名字。
+	for _, body := range []string{"1", "2"} {
+		if _, err := callMCP(t, srv, tok, "put daily@zero -- "+body); err != nil {
+			t.Fatalf("put %s: %v", body, err)
+		}
+	}
 	// 一次写入落一个条目：正文裸存放。出处不是旁挂文件——随笔没有
 	// 轮次目录，也就没有 src.md；日期/时刻/端点都在路径里。
 	if n := repo.Pending("zero"); n != 2 {
@@ -567,7 +627,7 @@ mode  = "rwxrwxrwx"
 
 	// 子用户显式指定 daily 写入：应当被拒绝，且不能悄悄改写到别的仓库
 	_, err = callMCP(t, srv, bobTok, "put daily -- bob 想写的")
-	if err == nil || !strings.Contains(err.Error(), "lacks w permission") {
+	if err == nil || !strings.Contains(err.Error(), "lacks x permission") {
 		t.Fatalf("子用户写 daily 应被拒绝，实际: %v", err)
 	}
 
@@ -576,7 +636,7 @@ mode  = "rwxrwxrwx"
 	if err != nil {
 		t.Fatalf("应自动选到 shared: %v", err)
 	}
-	if !strings.HasPrefix(res, "ok shared/") {
+	if !strings.HasPrefix(res, "ok shared@zero:") {
 		t.Fatalf("自动选择应落到 shared，实际: %s", res)
 	}
 
@@ -591,6 +651,29 @@ mode  = "rwxrwxrwx"
 // 契约是「第一个词是地址，其余是上下文（落点提示、base）」。早先有些
 // 用例把整行都当地址用，只是因为新建仓库没有 base 而侥幸成立——
 // 一旦返回体带上说明就会炸。
+// addrAs 把任意形状的地址归一成 `proj@branch:path`。
+//
+// 地址有两种写法：老的扁平 `proj/日期/…`（只描述项目+路径）和
+// `proj@branch:日期/…`。写入类动词现在一律回后一种——因为有挂载表时
+// 分支是挂载项决定的，光看 `proj/…` 读回来还要再猜一次分支。
+// 测试要显式指名分支时用这个，别自己切字符串。
+func addrAs(t *testing.T, addr, branch string) string {
+	t.Helper()
+	proj, br, path, ok := memory.SplitID(addr)
+	if !ok {
+		// 老形状：proj/path，没有分支段
+		i := strings.Index(addr, "/")
+		if i < 0 {
+			t.Fatalf("地址 %q 既不是 proj@branch:path 也不是 proj/path", addr)
+		}
+		return addr[:i] + "@" + branch + ":" + addr[i+1:]
+	}
+	if br == "" {
+		br = branch
+	}
+	return proj + "@" + br + ":" + path
+}
+
 func firstToken(s string) string {
 	if f := strings.Fields(s); len(f) > 0 {
 		return f[0]

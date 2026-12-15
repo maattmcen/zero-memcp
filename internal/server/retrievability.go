@@ -20,11 +20,6 @@ import (
 	"github.com/open-mcp-ai/zero-memcp/internal/gitstore"
 )
 
-// lsMaxEntries 是 ls 一次最多列出的条目数。
-//
-// 50 的依据：一屏约 50 行；超过就说明查询太宽，该收窄而不是翻页。
-const lsMaxEntries = 50
-
 // branchCandidates 在「没写 @branch 且默认分支读不到」时，
 // 列出该项目下确实存在这个路径的分支名。
 //

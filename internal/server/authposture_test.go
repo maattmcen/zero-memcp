@@ -103,6 +103,7 @@ func TestNewRefusesNetworkListenerWithoutEnforceAuth(t *testing.T) {
 	raw := `
 [server]
 data = ` + tomlPath(dataDir) + `
+default_branch = "zero"
 
 enforce_auth = false
 

@@ -106,13 +106,6 @@ func isSemanticBlock(b memory.Block) bool {
 	return true
 }
 
-// semanticMinScore 是向量命中的最低余弦相似度。
-//
-// 0.35 的依据是实测分布：无关内容 0.19~0.30，跨语言正解 0.45，
-// 同语言相关 0.50~0.60。取 0.35 能把无关内容挡在门外，
-// 又不至于把跨语言的正确答案筛掉——那是这个功能存在的理由。
-const semanticMinScore = 0.35
-
 // semanticSnapshot 是 (idx, prints) 的原子快照。
 //
 // 它们必须同生共死：每次替换 idx 时一起换，读者 Load 一次就拿到

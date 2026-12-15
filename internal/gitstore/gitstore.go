@@ -322,12 +322,20 @@ func OpenWith(path string, storage FS, locker Locker) (*Repo, error) {
 	return r, nil
 }
 
-// Init 初始化一个裸仓库。全部用标准库，不调 git。
-// DefaultBranch 是仓库的默认分支名。
+// unbornHEAD 是刚建好的仓库里 HEAD 的内容。
 //
-// 它只在「调用方没有指定」时兜底：新仓库的 HEAD、挂载点补全、
-// git 协议广告里的 symref。它不是身份，也不该被当成权限判据。
-const DefaultBranch = "zero"
+// 这里曾经是一个全局常量 DefaultBranch = "zero"，被新库 HEAD、挂载点
+// 补全、git 协议 symref 三处当成「没人说就编一个」的默认值。它的危害
+// 不是「默认值不好看」，是**把一个分支名当成了全局身份**：一个 weft
+// 迁移过来只有 main 的库，写进去的东西落到了新建的 zero 分支上——
+// 一条没人读、不同步、trees 看不见的分支，而写入报告成功。
+//
+// 现在的语义是 git 自己的 unborn HEAD：HEAD 指向一条**还不存在**的
+// 分支，第一次写到那条分支时它自动成为真的。调用方不指定分支名时
+// 就用这个值，它不可能是任何真实分支名（大写 + 下划线 + 冒号都不合法），
+// 于是「没人说」这件事在仓库里是可见的，而不是被一个像模像样的
+// 名字掩盖。
+const unbornHEAD = "HEAD-UNBORN"
 
 // HeadBranch 读仓库 HEAD 指向的分支名。
 //
@@ -339,8 +347,16 @@ const DefaultBranch = "zero"
 //
 // 那种不一致最难查：数据在、权限对、地址没打错，只有一个动词说没有。
 //
-// 读不到 HEAD（分离头、文件缺失）时返回空串，由调用方兜底到
-// 配置的默认分支——保持旧行为，不因为读不到文件就报错。
+// 两种情况返回空串，而且**调用方不许拿它去兜底成某个分支**：
+//   - 读不到 HEAD（文件缺失、分离头）
+//   - HEAD 指向 unbornHEAD（从没有人说过分支名）
+//
+// 注意这里**不**检查「那条分支存不存在」。unborn HEAD 正是「HEAD 说了
+// 一个名字，而这个名字还不是真分支」——git 的 symbolic-ref 也照样回答
+// 那个名字。要求它必须已存在，等于把「新仓库的第一次写入」这种正当
+// 情况判成错误。曾经真实踩过的形状是 data.new/zero.git 的 HEAD 写着
+// dev，而 dev 是条孤儿分支——那条分支是存在的，存在性检查根本救不了，
+// 只能靠改仓库的 HEAD。
 func (r *Repo) HeadBranch() string {
 	raw, err := r.FS().ReadFile(filepath.Join(r.Path, "HEAD"))
 	if err != nil {
@@ -351,14 +367,59 @@ func (r *Repo) HeadBranch() string {
 	if !strings.HasPrefix(line, pfx) {
 		return ""
 	}
-	return strings.TrimPrefix(line, pfx)
+	name := strings.TrimPrefix(line, pfx)
+	if name == "" || name == unbornHEAD {
+		return ""
+	}
+	return name
 }
 
+// Init 初始化一个裸仓库，HEAD 留空（unborn）。
+//
+// 需要 HEAD 一出生就指向某条分支时用 InitOnBranch。
 func Init(path string) (*Repo, error) {
 	return InitWith(path, nil, nil)
 }
 
+// InitOnBranch 初始化裸仓库，并让 HEAD 指向 branch。
+//
+// branch 为空等同 Init。
+func InitOnBranch(path, branch string) (*Repo, error) {
+	r, err := InitWith(path, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.SetHeadBranch(branch); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+// SetHeadBranch 把 HEAD 指向 branch。空串表示回到 unborn。
+//
+// 只改 HEAD，不创建分支：unborn HEAD 的语义正是「指向一条还不存在的
+// 分支」。写入路径在第一次提交后调用它，让 HEAD 变成真的。
+func (r *Repo) SetHeadBranch(branch string) error {
+	if branch == "" {
+		branch = unbornHEAD
+	}
+	return r.FS().WriteAtomicSync(filepath.Join(r.Path, "HEAD"),
+		[]byte("ref: refs/heads/"+branch+"\n"), 0o644)
+}
+
+// headUnborn 报告 HEAD 是否还没指向一条真实分支。
+//
+// 读不到 HEAD 也算 unborn：一个连 HEAD 都没有的目录，第一次提交就是它的
+// 第一句话。
+func (r *Repo) headUnborn() bool {
+	return r.HeadBranch() == ""
+}
+
 // InitWith 初始化裸仓库并注入存储与锁实现。传 nil 使用本机默认实现。
+//
+// HEAD 写成 unborn：这里**不接受**默认分支名。想指定分支的调用方用
+// InitOnBranch 或事后 SetHeadBranch——把分支名做成 Init 的参数，就等于
+// 允许「初始化时随便给一个」，而那正是 DefaultBranch 的老毛病。
 func InitWith(path string, storage FS, locker Locker) (*Repo, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -380,10 +441,10 @@ func InitWith(path string, storage FS, locker Locker) (*Repo, error) {
 			return nil, err
 		}
 	}
-	// HEAD 指向默认分支
+	// HEAD 留空（unborn）。
 	head := filepath.Join(abs, "HEAD")
 	if _, err := storage.Stat(head); err != nil {
-		if err := storage.WriteFile(head, []byte("ref: refs/heads/"+DefaultBranch+"\n"), 0o644); err != nil {
+		if err := storage.WriteFile(head, []byte("ref: refs/heads/"+unbornHEAD+"\n"), 0o644); err != nil {
 			return nil, err
 		}
 	}
@@ -1369,6 +1430,17 @@ func (r *Repo) Commit(ref, message string) (string, error) {
 	// ④ 唯一的提交点
 	if err := r.updateRef("refs/heads/"+normRef, commitSHA); err != nil {
 		return "", fmt.Errorf("update ref: %w", err)
+	}
+	// HEAD 还是 unborn 时，这条分支就是它。
+	//
+	// unborn HEAD 的语义：新库的 HEAD 指向一条还不存在的分支，第一次
+	// 写进去它就成真。没有这一步，新库永远 HEAD 指着一串占位字符，
+	// 而不带 @branch 的读法只能报错。
+	//
+	// 只在 unborn 时才改：已经有 HEAD 的库不该因为往另一条分支上提交
+	// 就静默改掉自己的 HEAD。
+	if r.headUnborn() {
+		_ = r.SetHeadBranch(normRef)
 	}
 
 	// ⑤ 记折叠水位（不是删工作层）。

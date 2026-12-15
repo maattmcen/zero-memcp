@@ -214,8 +214,8 @@ var zeroGrammar = term.NewGrammar(dataWordsAreTheCallers([]term.Op{
 		Name:   "role",
 		Detail: detail_role,
 		Kind:   term.KindFlags,
-		Flags:  []string{"note"},
-		Usage:  "role ls | put <name> <spec> <perm> [...] | bind <name> <identity>... | unbind <name> | rm <name>",
+		Flags:  []string{"note", "inject"},
+		Usage:  "role ls | put <name> <spec> <perm> [...] [--inject <spec>...] | bind <name> <identity>... | unbind <name> | rm <name>",
 	},
 	{
 		Name:   "tune",

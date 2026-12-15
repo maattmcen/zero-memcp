@@ -25,6 +25,7 @@ func TestExternalGitPushIntoOurServer(t *testing.T) {
 	cfg := fmt.Sprintf(`
 [server]
 data = %q
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -107,6 +108,7 @@ func TestExternalGitPushBlockedWhenPortDisallows(t *testing.T) {
 	cfg := fmt.Sprintf(`
 [server]
 data = %q
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -164,6 +166,7 @@ func TestExternalGitPushRejectedByScopedToken(t *testing.T) {
 	cfg := fmt.Sprintf(`
 [server]
 data = %q
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -233,6 +236,7 @@ func TestExternalGitForcePushRejected(t *testing.T) {
 	cfg := fmt.Sprintf(`
 [server]
 data = %q
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -302,6 +306,7 @@ func TestGitHTTPMissingProjectIs404(t *testing.T) {
 	cfg := fmt.Sprintf(`
 [server]
 data = %q
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -378,6 +383,7 @@ func TestGitHTTPPushCreatesDeclaredButEmptyProject(t *testing.T) {
 	cfg := fmt.Sprintf(`
 [server]
 data = %q
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -458,6 +464,7 @@ func TestGitHTTPPushEmptyProjectScopedToken(t *testing.T) {
 	cfg := fmt.Sprintf(`
 [server]
 data = %q
+default_branch = "zero"
 
 [[user]]
 name = "zero"

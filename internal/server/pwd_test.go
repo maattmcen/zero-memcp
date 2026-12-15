@@ -14,6 +14,7 @@ func TestPwdRelativeAddressing(t *testing.T) {
 	cfg := `
 [server]
 data = "__DATA__"
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -102,6 +103,7 @@ func TestDeclaredButEmptyProjectNotSwallowedByPwd(t *testing.T) {
 	cfg := `
 [server]
 data = "__DATA__"
+default_branch = "zero"
 
 [[user]]
 name = "zero"

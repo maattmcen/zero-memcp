@@ -16,6 +16,7 @@ func newWatchTestServer(t *testing.T) (*Server, string) {
 	cfg := `
 [server]
 data = "` + filepath.ToSlash(dataDir) + `"
+default_branch = "zero"
 
 [[user]]
 name = "zero"

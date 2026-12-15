@@ -393,7 +393,7 @@ func (s *Server) writeNoteGitAt(kind, text, session, source string, c Caller, ex
 	//
 	// put 不经过 resolveAddr（它自己算落点名），所以只在地址解析处拦
 	// 就等于「读被拦住、写没拦住」——收窄最不能留的就是写口子。
-	if !s.roleAllowsPath(c, targetProject, writeBranch, path, configBitWrite) {
+	if !s.roleAllowsPath(c, targetProject, writeBranch, path, configBitExecute) {
 		return "", "", "", false, s.roleDenyError(c, targetProject, writeBranch, path)
 	}
 
@@ -526,18 +526,12 @@ func nearBranches(want string, existing []string) []string {
 // planWrite 解析落点：显式目标 > 挂载表默认分支 > 默认分支。
 func (s *Server) planWrite(c Caller, explicit, treePrefix string) (writePlan, error) {
 	defaultBranch := s.defaultBranch
-	// 写入分支：显式挂载点优先，否则用默认分支。
+	// 写入分支：显式 @branch 优先，其次挂载表对该项目的可写分支，
+	// 再次目标项目自己的 HEAD。三者都没有就报错。
 	//
-	// "*" 是「这个项目的所有分支」的通配声明，不是一个真实分支名。
-	// 把它直接当落点会写出名为 "*" 的分支（已实测），或者在
-	// 底层 ref 校验开启后直接被拒——两种都是错的：隐式写入应落到
-	// 挂载点所代表的具体分支，通配时落到默认分支。
+	// "*" 是「这个项目的所有分支」的通配声明，不是真实分支名，
+	// 不能当落点（会写出名为 "*" 的分支，已实测）。
 	writeBranch := defaultBranch
-	if !c.Mount.Empty() {
-		if b := c.Mount.DefaultBranch(); b != "" && b != "*" {
-			writeBranch = b
-		}
-	}
 
 	// 显式目标里写了 @<branch> 时，分支也跟着它走。
 	//
@@ -559,8 +553,8 @@ func (s *Server) planWrite(c Caller, explicit, treePrefix string) (writePlan, er
 				if !s.branchVisible(c, proj, br) {
 					return writePlan{}, fmt.Errorf("project %s@%s is outside this credential's visible scope", proj, br)
 				}
-				if !s.allowed(c, proj, br, configBitWrite) {
-					return writePlan{}, errors.New(s.denyReason(c, proj, br, configBitWrite))
+				if !s.allowed(c, proj, br, configBitExecute) {
+					return writePlan{}, errors.New(s.denyReason(c, proj, br, configBitExecute))
 				}
 				writeBranch = br
 				explicit = proj
@@ -684,7 +678,7 @@ func (s *Server) writeTarget(c Caller, defaultBranch string) (project, branch st
 			// 只是写入端漏了：默认分支不能是全局常量，必须是每个仓库
 			// 自己的 HEAD——它已经在仓库里写着了，不该再猜一次。
 			branch := s.branchFor(p)
-			if s.allowed(c, p, branch, configBitWrite) {
+			if s.allowed(c, p, branch, configBitExecute) {
 				cands = append(cands, p)
 				pairs = append(pairs, writeCand{p, branch})
 			}
@@ -696,7 +690,7 @@ func (s *Server) writeTarget(c Caller, defaultBranch string) (project, branch st
 				if !s.branchVisible(c, p, br) {
 					continue
 				}
-				if !s.allowed(c, p, br, configBitWrite) {
+				if !s.allowed(c, p, br, configBitExecute) {
 					continue
 				}
 				if len(cands) == 0 || cands[len(cands)-1] != p {
@@ -767,7 +761,7 @@ func (s *Server) writeTarget(c Caller, defaultBranch string) (project, branch st
 			// 写错分支，而且不报错。
 			if pol.Target != p && pol.Target != "" {
 				if tbr, terr := branchOf(pairs, pol.Target); terr == nil &&
-					c.Mount.Visible(pol.Target, tbr) && s.allowed(c, pol.Target, tbr, configBitWrite) {
+					c.Mount.Visible(pol.Target, tbr) && s.allowed(c, pol.Target, tbr, configBitExecute) {
 					return pol.Target, tbr, pol, nil
 				}
 				pol.Target = p
@@ -876,16 +870,21 @@ func (s *Server) resolveWriteTarget(c Caller, defaultBranch, explicit string, pr
 		// 挂载表定义了对该项目的可写分支时优先落入，
 		// 避免「main:r + chat:rw」被配置默认分支 main 抢占而报只读错误。
 		branch = wb
-	} else if !c.Mount.Empty() {
-		branch = c.Mount.DefaultBranch()
+	}
+	// 到这里还是空，说明没有任何一处说过这条写入落在哪条分支：
+	// 挂载表没写、配置没写、仓库也没有 HEAD。编一个名字就是又一次
+	// 「写到一条没人读的分支」——报错，让调用方写 proj@branch。
+	if branch == "" {
+		return "", "", manifest.Policy{}, fmt.Errorf(
+			"cannot tell which branch of %q to write to: no @branch in the target, no branch in this credential's mount table, and the repository has no HEAD branch", project)
 	}
 	// 可见性以「挂载表 或 服务端授权表」为准：ACL 开出来的分支
 	// 不在凭证里，但它确实对这张凭证可见。
 	if !s.branchVisible(c, project, branch) {
 		return "", "", manifest.Policy{}, fmt.Errorf("project %q is outside this credential's visible scope", project)
 	}
-	if !s.allowed(c, project, branch, configBitWrite) {
-		return "", "", manifest.Policy{}, errors.New(s.denyReason(c, project, branch, configBitWrite))
+	if !s.allowed(c, project, branch, configBitExecute) {
+		return "", "", manifest.Policy{}, errors.New(s.denyReason(c, project, branch, configBitExecute))
 	}
 	pol := manifest.Default(project)
 	if v, ok := s.policies.Load(project); ok {

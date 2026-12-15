@@ -55,16 +55,16 @@ func ReadPktLine(r io.Reader) (string, error) {
 	return strings.TrimSuffix(string(body), "\n"), nil
 }
 
-func (r *Repo) AdvertiseRefs(defaultBranch string) ([]byte, error) {
-	return r.AdvertiseRefsFiltered(defaultBranch, nil)
+func (r *Repo) AdvertiseRefs(head string) ([]byte, error) {
+	return r.AdvertiseRefsFiltered(head, nil)
 }
 
 // AdvertiseRefsFiltered 只广告 keep 放行的 ref。
 //
 // 传 nil 表示不筛选。筛选必须发生在广告阶段而不是 fetch 之后：
 // 一旦 ref 出现在广告里，客户端就已经知道它存在、也知道它的 commit。
-func (r *Repo) AdvertiseRefsFiltered(defaultBranch string, keep func(ref string) bool) ([]byte, error) {
-	return r.advertise(defaultBranch, keep, "git-upload-pack",
+func (r *Repo) AdvertiseRefsFiltered(head string, keep func(ref string) bool) ([]byte, error) {
+	return r.advertise(head, keep, "git-upload-pack",
 		"symref=HEAD:refs/heads/%s side-band-64k ofs-delta agent=zero-memcp")
 }
 
@@ -77,12 +77,37 @@ func (r *Repo) AdvertiseRefsFiltered(defaultBranch string, keep func(ref string)
 //   - 不广告 delete-refs（不允许删分支）、不广告 atomic（不做全成功或全失败）。
 //
 // 客户端看到什么就会要求什么，广告一个实现不了的能力等于埋一个必然的失败。
-func (r *Repo) AdvertiseReceivePack(defaultBranch string, keep func(ref string) bool) ([]byte, error) {
-	return r.advertise(defaultBranch, keep, "git-receive-pack",
+func (r *Repo) AdvertiseReceivePack(head string, keep func(ref string) bool) ([]byte, error) {
+	return r.advertise(head, keep, "git-receive-pack",
 		"report-status ofs-delta agent=zero-memcp")
 }
 
-func (r *Repo) advertise(defaultBranch string, keep func(ref string) bool, service, capsFormat string) ([]byte, error) {
+// stripSymref 去掉能力串里的 "symref=... " 一段。
+//
+// 只在没有 HEAD 可广告时用。留着 symref=HEAD:refs/heads/ 这种半截值
+// 比不广告更坏：客户端会拿它当事实。
+func stripSymref(caps string) string {
+	var out []string
+	for _, f := range strings.Fields(caps) {
+		if strings.HasPrefix(f, "symref=") {
+			continue
+		}
+		out = append(out, f)
+	}
+	return strings.Join(out, " ")
+}
+
+// advertise 广播 ref。
+//
+// head 是这个客户端眼里的 HEAD 分支——调用方必须给出：仓库的 HEAD 读不出来
+// 时就是空串，而空串时**不广播 HEAD 行**，也不填任何名字。
+//
+// 这里曾经是 `if defaultBranch == "" { defaultBranch = DefaultBranch }`，
+// 而那个常量是 "zero"。后果：一个只有 main 的仓库，clone 下来的 symref
+// 指着一条不存在的分支，客户端当场 checkout 失败，报的却是
+// "remote HEAD refers to nonexistent ref"——它会去查服务端，而病因
+// 在服务端的一个全局常量里。libgit2 同样被这个假 symref 骗。
+func (r *Repo) advertise(head string, keep func(ref string) bool, service, capsFormat string) ([]byte, error) {
 	refs, err := r.Refs("refs/heads/")
 	if err != nil {
 		return nil, err
@@ -93,12 +118,15 @@ func (r *Repo) advertise(defaultBranch string, keep func(ref string) bool, servi
 	buf.Write(PktLine("# service=" + service + "\n"))
 	buf.Write(PktFlush())
 
-	if defaultBranch == "" {
-		defaultBranch = DefaultBranch
-	}
+	// symref 只在 head 真有对应的 ref 时才广告。
 	caps := capsFormat
 	if strings.Contains(capsFormat, "%s") {
-		caps = fmt.Sprintf(capsFormat, defaultBranch)
+		if head != "" {
+			caps = fmt.Sprintf(capsFormat, head)
+		} else {
+			// 去掉 "symref=... " 这一段，保留其余能力位。
+			caps = stripSymref(capsFormat)
+		}
 	}
 
 	first := true
@@ -111,8 +139,10 @@ func (r *Repo) advertise(defaultBranch string, keep func(ref string) bool, servi
 		}
 	}
 
-	if headSHA, _ := r.Resolve(defaultBranch); headSHA != "" && allow("refs/heads/"+defaultBranch) {
-		emit(headSHA, "HEAD")
+	if head != "" {
+		if headSHA, _ := r.Resolve(head); headSHA != "" && allow("refs/heads/"+head) {
+			emit(headSHA, "HEAD")
+		}
 	}
 
 	for _, ref := range refs {

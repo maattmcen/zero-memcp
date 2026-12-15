@@ -8,7 +8,6 @@ import (
 
 	"github.com/open-mcp-ai/zero-memcp/internal/acl"
 	"github.com/open-mcp-ai/zero-memcp/internal/auth"
-	"github.com/open-mcp-ai/zero-memcp/internal/gitstore"
 )
 
 // execACL 处理 acl 动词。它是 agent 通过 MCP 配置实例授权的入口。
@@ -229,7 +228,6 @@ func (s *Server) aclRulesForUI() []acl.Rule {
 		}
 		return rules[i].Branch < rules[j].Branch
 	})
-	_ = gitstore.DefaultBranch
 	return rules
 }
 

@@ -124,6 +124,7 @@ func TestPushOnlyConfigValidation(t *testing.T) {
 	base := `
 [server]
 data = "/tmp/x"
+default_branch = "zero"
 
 [[user]]
 name = "zero"

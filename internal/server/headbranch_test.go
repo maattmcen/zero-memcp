@@ -61,9 +61,24 @@ func TestReadUsesRepoHeadBranchNotConstant(t *testing.T) {
 	if !strings.Contains(res.Text, "这条记忆在 main 上") {
 		t.Fatalf("没读到 main 上的内容：%s", res.Text)
 	}
-	// 顺带钉住：报错里不该出现 @zero 这种常量兜底出来的分支名。
-	if strings.Contains(res.Text, "@"+gitstore.DefaultBranch) {
-		t.Fatalf("输出里出现了兜底默认分支 @%s：%s", gitstore.DefaultBranch, res.Text)
+	// 不带 @branch 的地址确实落在了 HEAD 那条分支上——这是正向判据。
+	//
+	// 以前这里断言的是「输出不含 @zero」，那只是在说某个字符串没出现。
+	// 真正要钉住的是：解析出的分支就是 HEAD 那条，所以同一段地址在
+	// 换一条分支问时读不到东西。两条一起才说明分支真的参与了解析。
+	proj, br, pth, err := s.resolveAddr("daily/"+dir, c)
+	if err != nil {
+		t.Fatalf("resolveAddr: %v", err)
+	}
+	if proj != "daily" || br != "main" {
+		t.Fatalf("不带 @branch 的地址应解析到 daily@main，实际 %s@%s", proj, br)
+	}
+	if pth != dir {
+		t.Fatalf("路径解析成了 %q，应为 %q", pth, dir)
+	}
+	// 同一条路径、换一条分支：读不到，说明上面读到的内容确实来自 main。
+	if _, rerr := repo.Read("other", dir+"/q.md"); rerr == nil {
+		t.Fatal("同一条路径在别的分支上读到了内容，说明读取没有按分支走")
 	}
 }
 
@@ -101,11 +116,18 @@ func TestPutLandsOnRepoHeadBranch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("隐式落点写入: %v", err)
 	}
-	if strings.Contains(out2.Text, "@zero") {
-		t.Errorf("隐式落点写到了 zero 分支（没人读的分支）：%s", out2.Text)
+	// 隐式落点必须落在 HEAD 那条分支上，判据是「工作层里那条分支多了东西」。
+	//
+	// 以前这里断言的是「输出不含 @zero」——不出现某个错字符串，证明不了
+	// 写对了地方。真正该钉住的是：这次写入进了 main 的工作层，而别的分支
+	// 一个字都没多。
+	if n := repo.Pending("main"); n == 0 {
+		t.Fatalf("隐式落点没有写进 main 的工作层；各分支待提交数: main=%d zero=%d",
+			repo.Pending("main"), repo.Pending("zero"))
 	}
-	if !strings.Contains(out2.Text, "@main") {
-		t.Errorf("隐式落点应落在 main：%s", out2.Text)
+	// 报告的地址也要指名这条分支：地址是调用方之后读回来的唯一凭据。
+	if !strings.Contains(out2.Text, "@main:") {
+		t.Fatalf("隐式落点报告应指名 @main（它实际写进去的地方），实际: %s", out2.Text)
 	}
 	_ = root
 }

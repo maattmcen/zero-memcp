@@ -225,6 +225,7 @@ func TestGitHTTPRefusesWhenSomeBranchUnreadable(t *testing.T) {
 	cfg := `
 [server]
 data = "__DATA__"
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -348,7 +349,7 @@ func TestAPIReadUsesRealCaller(t *testing.T) {
 	_ = dataDir
 	narrow := Caller{
 		User: "zero", Identity: "narrow", Cap: "rwx",
-		Mount: NewMount([]auth.MountPoint{{Project: "blackegg/me", At: "/", Branch: "zero"}}, "zero"),
+		Mount: mustMount([]auth.MountPoint{{Project: "blackegg/me", At: "/", Branch: "zero"}}),
 	}
 
 	if _, err := srv.readAddr("01-shape.md", narrow); err != nil {
@@ -382,6 +383,7 @@ func TestContentVerbsHonourReadPermission(t *testing.T) {
 	cfg := `
 [server]
 data = "__DATA__"
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -517,6 +519,7 @@ func TestRemoteOpsRequireMatchingCapability(t *testing.T) {
 	cfg := `
 [server]
 data = "__DATA__"
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -638,7 +641,7 @@ func TestScopedRootTokenCannotTouchGlobalAdmin(t *testing.T) {
 		Sub:   "zero",
 		Name:  "scoped",
 		Cap:   "rwx",
-		Mount: []auth.MountPoint{{Project: "blackegg/me", At: "/"}},
+		Mount: []auth.MountPoint{{Project: "blackegg/me", At: "/", Branch: "zero"}},
 	})
 
 	for _, line := range []string{

@@ -9,11 +9,14 @@ import (
 )
 
 // callIdentity 取 /identity 的原始 JSON 响应。
-func callIdentity(t *testing.T, srv *Server, tok string) string {
+func callIdentity(t *testing.T, srv *Server, tok, role string) string {
 	t.Helper()
 	req := httptest.NewRequest("GET", "/identity", nil)
 	if tok != "" {
 		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	if role != "" {
+		req.Header.Set("X-Memcp-Role", role)
 	}
 	w := httptest.NewRecorder()
 	srv.Mux().ServeHTTP(w, req)
@@ -67,7 +70,11 @@ func TestIdentityPicksSingleBranchPerProject(t *testing.T) {
 		},
 	})
 
-	body := callIdentity(t, srv, callerTok)
+	// 注入由 role 的 inject 文件夹点名（整支：path 留空）。
+	declareInjectRole(t, srv, dataDir, root, "persona", "blackegg/me@zero:", "caller")
+	declareInjectRole(t, srv, dataDir, root, "persona-chat", "blackegg/me@chat:", "chat")
+
+	body := callIdentity(t, srv, callerTok, "persona")
 	if !strings.Contains(body, "Jane persona") {
 		t.Fatalf("caller mounted to zero should see Jane's persona, got:\n%s", body)
 	}
@@ -84,7 +91,7 @@ func TestIdentityPicksSingleBranchPerProject(t *testing.T) {
 			{Project: "blackegg/me", At: "/", Branch: "chat"},
 		},
 	})
-	chatBody := callIdentity(t, srv, chatTok)
+	chatBody := callIdentity(t, srv, chatTok, "persona-chat")
 	if !strings.Contains(chatBody, "QQ bot persona") {
 		t.Fatalf("chat caller should see the bot persona:\n%s", chatBody)
 	}
@@ -118,7 +125,8 @@ func TestIdentityWildcardMountDoesNotConcatenateBranches(t *testing.T) {
 	}
 
 	// Unrestricted root caller (no mount table = full visibility).
-	body := callIdentity(t, srv, root)
+	declareInjectRole(t, srv, dataDir, root, "persona-root", "blackegg/me@zero:", "root")
+	body := callIdentity(t, srv, root, "persona-root")
 	janeCount := strings.Count(body, "Jane")
 	botCount := strings.Count(body, "Bot")
 
@@ -127,5 +135,26 @@ func TestIdentityWildcardMountDoesNotConcatenateBranches(t *testing.T) {
 	}
 	if botCount != 0 {
 		t.Fatalf("unrestricted caller defaults to the primary branch, must not concatenate 'chat':\n%s", body)
+	}
+}
+
+// declareInjectRole 建一个只做注入的 role 并绑给身份。
+//
+// 注入判据是 role 的 inject 文件夹（不是 git 的 100755 位，也不是
+// frontmatter）：同一个块对这个 role 注入、对那个不注入。
+// 注意 bind 是**替换** BoundTo，不是追加：多个身份要在一次调用里给全。
+func declareInjectRole(t *testing.T, srv *Server, dataDir, rootTok, role, spec, identity string) {
+	t.Helper()
+	if err := auth.SaveTokenRecord(dataDir, auth.TokenRecord{
+		JTI: "jti-" + identity, Name: identity, Sub: "zero",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, e := rawTerm(t, srv, rootTok,
+		"role put "+role+" "+spec+" r --inject "+spec, nil); e != "" {
+		t.Fatalf("role put %s 失败: %s", role, e)
+	}
+	if _, e := rawTerm(t, srv, rootTok, "role bind "+role+" "+identity, nil); e != "" {
+		t.Fatalf("role bind %s %s 失败: %s", role, identity, e)
 	}
 }

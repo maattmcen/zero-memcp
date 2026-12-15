@@ -16,6 +16,7 @@ func TestSkillDeclaresWriteAction(t *testing.T) {
 	cfg := `
 [server]
 data = "` + filepath.ToSlash(dataDir) + `"
+default_branch = "zero"
 
 [[user]]
 name = "zero"

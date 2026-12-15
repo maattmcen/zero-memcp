@@ -70,6 +70,7 @@ func newScopeTestServer(t *testing.T) (*Server, Caller) {
 	toml := `
 [server]
 data = "` + filepath.ToSlash(t.TempDir()) + `"
+default_branch = "zero"
 
 [[user]]
 name = "zero"

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/open-mcp-ai/zero-memcp/internal/auth"
+	"github.com/open-mcp-ai/zero-memcp/internal/memory"
 )
 
 // TestDedupIgnoresSession 钉住「纯对话判重」：不同会话里的同一段内容，
@@ -160,8 +161,11 @@ func TestDedupHealsAfterDelete(t *testing.T) {
 	if addr == "" {
 		t.Fatalf("没解析出地址: %s", out)
 	}
-	// addr 形如 blackegg/daily/2026-11-23/xxx.md；apply 要的是树内路径
-	rel := strings.TrimPrefix(addr, "blackegg/daily/")
+	// addr 形如 blackegg/daily@zero:2026-11-23/xxx.md；apply 要的是树内路径
+	_, _, rel, ok := memory.SplitID(addr)
+	if !ok {
+		t.Fatalf("地址解析不出 (项目,分支,路径): %s", addr)
+	}
 
 	patch := `[{"op":"delete","path":` + string(mustJSON(t, rel)) + `}]`
 	if _, err := callMCPWithVars(t, srv, tok, "apply blackegg/daily@zero $PATCHES",

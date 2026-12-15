@@ -78,14 +78,14 @@ func TestAllWriteVerbsRecordOpAndPublish(t *testing.T) {
 			"vars": map[string]string{"BODY": "put 写的内容"},
 		},
 	})
-	// 提取 put 返回的相对路径，后面 ref 用。
-	putAddr := strings.TrimPrefix(strings.Fields(putOut)[1], "blackegg/me/")
+	// put 现在直接回 proj@branch:path，ref 要的就是它。
+	putAddr := strings.Fields(putOut)[1]
 
 	// 2. ref（今天刚发现它之前从来不记命令流）
 	run("ref", map[string]any{
 		"name": "mem",
 		"arguments": map[string]any{
-			"cmd": "ref blackegg/me@zero blackegg/me@zero/" + putAddr + " --session write-side-effects",
+			"cmd": "ref blackegg/me@zero " + putAddr + " --session write-side-effects",
 		},
 	})
 

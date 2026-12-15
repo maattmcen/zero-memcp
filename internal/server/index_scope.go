@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/open-mcp-ai/zero-memcp/internal/config"
 	"github.com/open-mcp-ai/zero-memcp/internal/memory"
 )
 
@@ -108,6 +109,38 @@ func (s *Server) branchIndexed(project, branch string) bool {
 	// 没有配置文件（命令行构造）时按「全建」——Config 里没有逐分支字段，
 	// 而库用户与测试构造的实例本来就只关心「开还是关」。
 	return true
+}
+
+// recallLanesNow 返回当前生效的召回分层。
+//
+// 跟随 cfgFilePtr：`config put` 热替换配置后，下一次查询就用新的分层，
+// 不需要重启。
+//
+// 没有配置就没有分层——不设第二套默认。
+//
+// 早先这里在 cfgFilePtr 为 nil 时回退到 config.BuiltinScopes()。那份
+// 回退是非法的：它让「取值路径」变成两条，而两条路径得出的行为不同，
+// 调用方却无从知道自己走在哪一条上。测试与库用户构造的实例会走回退，
+// 生产走配置——于是「测过的」和「跑的」不是同一段代码。
+//
+// 现在只有一条路径：配置里写了什么就是什么，空配置 = 一条 all 榜。
+// 而空配置也不是这个函数要处理的事——server 没有配置就没法启动
+// （见 New 里 data/endpoint 的检查），所以 cfgFilePtr 一定非 nil。
+func (s *Server) recallLanesNow() []recallLane {
+	return compileLanes(s.cfgFileNow().Index.ActiveScopes())
+}
+
+// cfgFileNow 取当前配置快照。
+//
+// 唯一取值入口。加载配置是 New 的前置条件，所以这里 nil 就是 bug，
+// 不是「用默认值顶上」的场合——用默认值顶上去会让配置写错的表现
+// 从「启动报错」变成「行为悄悄不同」。
+func (s *Server) cfgFileNow() *config.File {
+	f := s.cfgFilePtr.Load()
+	if f == nil {
+		panic("zero-memcp: 没有配置就调用了配置取值——这是 bug，New 必须先装好配置")
+	}
+	return f
 }
 
 // indexScopeNote 生成一行「哪些分支没建索引」的说明，供 status 使用。

@@ -16,6 +16,7 @@ func TestRecallOlderThanExcludesRecentSlices(t *testing.T) {
 	s, _ := newTestServer(t, `
 [server]
 data = "."
+default_branch = "zero"
 
 [[project]]
 name = "notes"
@@ -123,6 +124,7 @@ func TestRecallVerbAppliesOlderThan(t *testing.T) {
 	s, _ := newTestServer(t, `
 [server]
 data = "."
+default_branch = "zero"
 
 [[project]]
 name = "notes"

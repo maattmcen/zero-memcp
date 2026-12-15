@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/open-mcp-ai/zero-memcp/internal/acl"
+	"github.com/open-mcp-ai/zero-memcp/internal/config"
 	"github.com/open-mcp-ai/zero-memcp/internal/wordgraph"
 )
 
@@ -65,16 +66,16 @@ type Tuning struct {
 // DefaultTuning 是出厂门槛。
 func DefaultTuning() Tuning {
 	return Tuning{
-		RecallTop:        recallTop,
-		RecallPool:       recallPool,
-		MinCoverage:      recallMinCoverage,
-		PreviewRatio:     recallPreviewRatio,
-		PreviewSeats:     recallPreviewSeats,
-		RelatedPerWord:   relatedPerWord,
-		SemanticMinScore: semanticMinScore,
-		LsMaxEntries:     lsMaxEntries,
-		GrepFilesLimit:   grepFilesLimit,
-		PipeLines:        pipeDefaultLines,
+		RecallTop:        config.DefaultRecallTop,
+		RecallPool:       config.DefaultRecallPool,
+		MinCoverage:      config.DefaultMinCoverage,
+		PreviewRatio:     config.DefaultPreviewRatio,
+		PreviewSeats:     config.DefaultPreviewSeats,
+		RelatedPerWord:   config.DefaultRelatedPerWord,
+		SemanticMinScore: config.DefaultSemanticMinScore,
+		LsMaxEntries:     config.DefaultLsMaxEntries,
+		GrepFilesLimit:   config.DefaultGrepFilesLimit,
+		PipeLines:        config.DefaultPipeLines,
 		Frag:             wordgraph.DefaultThresholds(),
 	}
 }
@@ -572,9 +573,3 @@ func (s *Server) loadTuning() {
 	}
 	s.logf("tuning: %s", tuningLine(t))
 }
-
-// grepFilesLimit 是 grep -l 清单的条数上限（出厂值，运行时可 tune）。
-const grepFilesLimit = 200
-
-// pipeDefaultLines 是 `| head` / `| tail` 不给数字时的默认行数。
-const pipeDefaultLines = 10

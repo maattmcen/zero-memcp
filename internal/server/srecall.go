@@ -26,16 +26,16 @@ package server
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
+	"github.com/open-mcp-ai/zero-memcp/internal/config"
 	"github.com/open-mcp-ai/zero-memcp/internal/langdetect"
 	"github.com/open-mcp-ai/zero-memcp/internal/memory"
+	"github.com/open-mcp-ai/zero-memcp/internal/rrf"
 )
 
 const (
-	rrfK        = 60.0
 	srecallTopN = 5
 
 	// srecallLayerN 是**每一层**各自的候选配额（Issue #13）。
@@ -229,7 +229,7 @@ func (s *Server) execSRecall(rest string, c Caller) (TermResult, error) {
 	// 过滤器按**分数降序**走，所以每层被放行的前 N 条就是该层
 	// 自己的 top-N——一次扫描就能拿到分层榜单，不必扫三遍。
 	layerQuota := map[string]int{}
-	bmHits := s.idxNow().SearchCoveredReal(query, srecallLayerN*8, 0, recallMinCoverage, s.weightCount, func(addr string) bool {
+	bmHits := s.idxNow().SearchCoveredReal(query, srecallLayerN*8, 0, config.DefaultMinCoverage, s.weightCount, func(addr string) bool {
 		if !allowedHit(addr) || !scopeMatch(addr) {
 			return false
 		}
@@ -277,24 +277,14 @@ func (s *Server) execSRecall(rest string, c Caller) (TermResult, error) {
 		dups      []string // 同内容被折进来的地址
 	}
 
-	rrf := map[string]float64{}
-	src := map[string]string{}
+	rrfFuse := rrf.New[string]()
 
 	// addRoute 把一路候选按层拆开，层内重新从 1 开始给名次。
 	//
 	// 入参已按该路分数降序，所以同层内出现的顺序就是该层的名次。
+	// 分层逻辑本身在 rrf.Fuser.AddLayered 里，这里只负责选层判据。
 	addRoute := func(route string, addrs []string) {
-		perLayer := map[string]int{}
-		for _, a := range addrs {
-			l := layerOfAddr(a)
-			perLayer[l]++
-			rrf[a] += 1.0 / (rrfK + float64(perLayer[l]))
-			if prev, ok := src[a]; ok && prev != route {
-				src[a] = "both"
-			} else if !ok {
-				src[a] = route
-			}
-		}
+		rrfFuse.AddLayered(route, addrs, layerOfAddr)
 	}
 
 	// 向量路：vHits 已按分数降序
@@ -318,31 +308,30 @@ func (s *Server) execSRecall(rest string, c Caller) (TermResult, error) {
 	addRoute("lexical", bmAddrs)
 
 	// 排序取 top-N，再补齐展示信息（snippet/companion 要读树，锁内做）。
-	type ranked struct {
-		addr string
-		rrf  float64
-		src  string
-	}
-	rlist := make([]ranked, 0, len(rrf))
-	for a, sc := range rrf {
-		rlist = append(rlist, ranked{a, sc, src[a]})
-	}
-	sort.Slice(rlist, func(i, j int) bool { return rlist[i].rrf > rlist[j].rrf })
-	if len(rlist) > srecallTopN {
-		rlist = rlist[:srecallTopN]
+	top := rrfFuse.Result(func(a, b string) bool { return a < b })
+	if len(top) > srecallTopN {
+		top = top[:srecallTopN]
 	}
 
-	result := make([]finalHit, 0, len(rlist))
-	for _, r := range rlist {
-		_, hbr, _, okBr := memory.SplitID(r.addr)
+	result := make([]finalHit, 0, len(top))
+	for _, r := range top {
+		src := ""
+		if routes := rrfFuse.Routes(r.Key); len(routes) > 0 {
+			if len(routes) > 1 {
+				src = "both"
+			} else {
+				src = routes[0]
+			}
+		}
+		_, hbr, _, okBr := memory.SplitID(r.Key)
 		if !okBr {
 			hbr = s.defaultBranch
 		}
-		virt := s.addrToVirtual(r.addr, hbr, c)
+		virt := s.addrToVirtual(r.Key, hbr, c)
 		if virt == "" {
 			continue
 		}
-		snippet, prov, foldKey := s.snippetWithProvenance(r.addr, query, 240)
+		snippet, prov, foldKey := s.snippetWithProvenance(r.Key, query, 240)
 		// 词法命中也要带同轮问答。
 		//
 		// 早先只在语义命中的分支里算——理由是「读树要钱」。
@@ -352,12 +341,12 @@ func (s *Server) execSRecall(rest string, c Caller) (TermResult, error) {
 		//
 		// 现在 blockExists 先问索引（O(1)），索引查不到才回落到树；
 		// 而且只对 top-N 的几条做。
-		_, comp := s.companionRecord(r.addr)
+		_, comp := s.companionRecord(r.Key)
 		result = append(result, finalHit{
-			addr:      r.addr,
+			addr:      r.Key,
 			virt:      virt,
-			score:     r.rrf,
-			source:    r.src,
+			score:     r.Score,
+			source:    src,
 			snippet:   snippet,
 			foldKey:   foldKey,
 			prov:      prov,

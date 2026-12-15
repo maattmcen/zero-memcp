@@ -9,6 +9,32 @@ import (
 	"github.com/open-mcp-ai/zero-memcp/internal/memory"
 )
 
+// grepHitProjects 从 grep 输出里取出每条命中的项目名。
+//
+// 命中行形如 `-- daily@zero:2026-12-15/050/….md --`；地址总带 @branch，
+// 所以项目名是第一个 @ 之前的那一段。断言用它而不是「输出里有没有某个
+// 子串」：后者在格式变化后会永远成立。
+func grepHitProjects(t *testing.T, out string) []string {
+	t.Helper()
+	var projects []string
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "-- ") {
+			continue
+		}
+		addr := strings.TrimSuffix(strings.TrimPrefix(line, "-- "), " --")
+		if at := strings.Index(addr, "@"); at > 0 {
+			projects = append(projects, addr[:at])
+			continue
+		}
+		// 不带 @branch 的形状：项目名是地址第一段
+		if sl := strings.Index(addr, "/"); sl > 0 {
+			projects = append(projects, addr[:sl])
+		}
+	}
+	return projects
+}
+
 // grep 只接受具体文件（--in），不接受树。
 //
 // 2026-12-10 用户定下：树可能大到超时，而树的大小不受调用方控制
@@ -25,6 +51,7 @@ func TestGrepScope(t *testing.T) {
 	cfg := `
 [server]
 data = "` + filepath.ToSlash(dataDir) + `"
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -106,25 +133,35 @@ mode  = "rwx------"
 		t.Fatal("--in 认不出的地址必须报错")
 	}
 
-	// 2. 限定 daily：只应有 daily 的命中
+	// 2. 限定 daily：命中的**每一条**都必须是 daily 的
 	out, err := callMCP(t, srv, tok, inTree(srv, "grep ZMPORTSCOPE --scope daily"))
 	if err != nil {
 		t.Fatalf("grep --scope 失败: %v", err)
 	}
-	if strings.Contains(out, "notes/") {
-		t.Fatalf("--scope daily 不应命中 notes，实际: %s", out)
+	hits := grepHitProjects(t, out)
+	if len(hits) == 0 {
+		t.Fatalf("--scope daily 一条都没命中，而 daily 里确实有 ZMPORTSCOPE: %s", out)
 	}
-	if !strings.Contains(out, "daily/") {
-		t.Fatalf("--scope daily 应命中 daily，实际: %s", out)
+	for _, proj := range hits {
+		if proj != "daily" {
+			t.Fatalf("--scope daily 命中了别的项目 %q，全部命中: %v", proj, hits)
+		}
 	}
 
-	// 3. 限定 notes：反过来验一次，防止实现把 scope 写死
+	// 3. 限定 notes：反过来验一次，防止实现把 scope 写死。
+	//    两个项目写了同一段标记，所以这一侧也必须命中、且只命中 notes。
 	out, err = callMCP(t, srv, tok, inTree(srv, "grep ZMPORTSCOPE --scope notes"))
 	if err != nil {
 		t.Fatalf("grep --scope 失败: %v", err)
 	}
-	if strings.Contains(out, "daily/") {
-		t.Fatalf("--scope notes 不应命中 daily，实际: %s", out)
+	hits = grepHitProjects(t, out)
+	if len(hits) == 0 {
+		t.Fatalf("--scope notes 一条都没命中，而 notes 里确实有 ZMPORTSCOPE: %s", out)
+	}
+	for _, proj := range hits {
+		if proj != "notes" {
+			t.Fatalf("--scope notes 命中了别的项目 %q，全部命中: %v", proj, hits)
+		}
 	}
 
 	// 4. 空的 --in（展开后一篇都没有）必须报错，而不是「no matches」。
@@ -147,6 +184,7 @@ func TestGrepCaseSensitivityMatchesShell(t *testing.T) {
 	cfg := `
 [server]
 data = "` + filepath.ToSlash(dataDir) + `"
+default_branch = "zero"
 
 [[user]]
 name = "zero"
@@ -213,6 +251,7 @@ func TestGrepCount(t *testing.T) {
 	cfg := `
 [server]
 data = "` + filepath.ToSlash(dataDir) + `"
+default_branch = "zero"
 
 [[user]]
 name = "zero"

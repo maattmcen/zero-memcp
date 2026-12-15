@@ -111,6 +111,66 @@ type WordGraphConfig struct {
 	WarmWorkers int
 }
 
+// IndexScope 是一条声明式的召回分层（[[index.scope]]）。
+//
+// 为什么需要它：索引是**全部分支的合集**，于是不同规模的内容在同一份
+// 名次里竞争。知识层（main 上的 04-names.md / SKILL.md / law/）只有
+// 几十篇，而同一棵树里的会话记录有十几万篇——合成一条榜单排名次时，
+// 知识层永远排在几千名之后，被 limit 截断。症状不是报错，是
+// 「搜自己叫什么，返回的全是聊天记录」。
+//
+// 早先的修法是在融合代码里写死一个 `br == "main"` 的特例。那对的道理
+// （名次只在同层内可比）但错的形状：人设分支改个名字就静默失效，
+// 文件夹级分层无从表达，而且它和同仓库里已有的通用分层机制没接上。
+//
+// 现在把它变成数据：N 个 scope，各自成榜，统一 RRF 融合。
+type IndexScope struct {
+	// Name 是诊断用名字，出现在日志与 status 里，必须唯一。
+	Name string
+
+	// Branch 是分支模式（project@branch 或 project 或 *），空 = 任意分支。
+	Branch string
+
+	// Dir 是路径前缀（如 "skills/law/"），空 = 任意路径。
+	//
+	// 前缀匹配而不是通配：目录是树，前缀就是子树，语义唯一；
+	// 而 `*` 在路径上会引出「** 匹配几层」这种没有唯一答案的问题。
+	Dir string
+
+	// Weight 是这一路对融合分的贡献倍率，缺省 1。
+	//
+	// 它不是给某层编的魔法系数——分层靠拆榜（各自名次从 1 起），
+	// 权重只表达「这一路整体多重要」。写 0 等于临时关掉这一路。
+	Weight float64
+
+	// weightSet 区分「没写」（默认 1）与「写了 0」（静音这一路）：
+	// 零值在这里是有意义的数据，不能当「没写」。
+	weightSet bool
+}
+
+// DefaultScopeName 是未声明任何 [[index.scope]] 时那条「全量」范围的名字。
+const DefaultScopeName = "all"
+
+// BuiltinScopes 返回未声明 [[index.scope]] 时的分层：**一条，不分层**。
+//
+// 这里曾经是两条：{knowledge, branch="main"} + {all}，理由是「旧代码里
+// `br == "main"` 是硬编码的正确行为，升级不能静默变差」。
+//
+// 那是把一处写死的分支名从代码搬进了默认值，问题一点没少：
+//
+//   - 一个分支叫 main.record 的库（weft 就是这样），knowledge 那层
+//     永远匹配不到任何东西——不是报错，是那层静默失效；
+//   - 一个分支叫 trunk 的库，同理；
+//   - 而「为什么我的结果里全是聊天记录」这个问题的答案，藏在一个
+//     只有读过源码才知道的默认值里。
+//
+// 分层是一个需要按自己的库来定的东西：哪个分支算知识、哪段路径算
+// 正文，只有库的主人知道。所以没有默认——想要分层就在配置里写
+// [[index.scope]]，写得出来就读得懂；不写就是一条榜，排名次按相关度。
+func BuiltinScopes() []IndexScope {
+	return []IndexScope{{Name: DefaultScopeName, Weight: 1}}
+}
+
 type IndexConfig struct {
 	Enabled bool
 	// enabledSet 记录 [index] 节里是否显式写了 enabled。
@@ -136,6 +196,13 @@ type IndexConfig struct {
 	// 而不猜是这个项目的规矩。要么白名单，要么黑名单。
 	Include []string
 	Exclude []string
+
+	// Scopes 是召回分层（[[index.scope]]）。空表示用 BuiltinScopes()。
+	//
+	// 每一条都是一个独立榜单：查询时各自取自己的 top-N，名次从 1 起，
+	// 再统一按 RRF 融合。所以「知识层不被会话记录淹没」只是
+	// 「main 那条 scope 存在」的自然结果，不再是融合代码里的特例。
+	Scopes []IndexScope
 
 	// WordGraph 是「词关联图」的阈值。Enabled 为假时完全不建图，
 	// recall 的行为与引入本功能之前完全一致。
@@ -191,7 +258,7 @@ func (c IndexConfig) AsyncBuild() bool {
 	return true
 }
 
-// Validate 检查分支过滤配置。
+// Validate 检查分支过滤与召回分层配置。
 func (c IndexConfig) Validate() error {
 	if len(c.Include) > 0 && len(c.Exclude) > 0 {
 		return fmt.Errorf("[index]: include and exclude cannot both be set " +
@@ -202,8 +269,93 @@ func (c IndexConfig) Validate() error {
 			return fmt.Errorf("[index]: empty branch pattern")
 		}
 	}
+	seen := map[string]bool{}
+	for _, sc := range c.Scopes {
+		if strings.TrimSpace(sc.Name) == "" {
+			return fmt.Errorf("[[index.scope]]: name is required " +
+				"(it is what status and logs call this lane)")
+		}
+		if seen[sc.Name] {
+			return fmt.Errorf("[[index.scope]]: duplicate name %q", sc.Name)
+		}
+		seen[sc.Name] = true
+		if sc.Weight < 0 {
+			return fmt.Errorf("[[index.scope]] %q: weight cannot be negative (got %v); "+
+				"use 0 to silence a lane", sc.Name, sc.Weight)
+		}
+		if strings.TrimSpace(sc.Dir) != "" {
+			d := filepath.ToSlash(sc.Dir)
+			if strings.HasPrefix(d, "/") {
+				return fmt.Errorf("[[index.scope]] %q: dir must be relative to the branch root, got %q", sc.Name, sc.Dir)
+			}
+			if !strings.HasSuffix(d, "/") {
+				return fmt.Errorf("[[index.scope]] %q: dir %q must end with / (it is a subtree prefix, "+
+					"and \"law\" would also match \"laws/\")", sc.Name, sc.Dir)
+			}
+		}
+	}
 	return nil
 }
+
+// MatchScope 报告一个地址（project@branch:path 或 project@branch/path）
+// 是否落在本 scope 里。
+//
+// Branch 模式的匹配对象：
+//
+//	"main"                    分支名（字段叫 branch，这是最自然的写法）
+//	"zero@main"               项目 + 分支，用于同名分支跨项目消歧
+//	"*@main.chat"             所有项目的这条分支
+//	"*" 或空                  任意分支
+//
+// 带 @ 时只比 project@branch（写了限定就得完全对得上）；
+// 不带 @ 时比分支名——**不比项目名**：字段名是 branch，
+// 一个值既可能是项目又可能是分支的通配匹配会引出「到底匹的是哪个」的疑问。
+//
+// 与 MatchBranch 放在一起、共用同一个 globMatch：两处各写一份通配实现，
+// 就会有一处的 `*` 不匹配斜杠，而调用方看不出来两者判据为何不同。
+func (sc IndexScope) MatchScope(project, branch, path string) bool {
+	if pat := strings.TrimSpace(sc.Branch); pat != "" && pat != "*" {
+		target := branch
+		if strings.Contains(pat, "@") {
+			target = project + "@" + branch
+		}
+		if !globMatch(pat, target) {
+			return false
+		}
+	}
+	if dir := strings.TrimSpace(sc.Dir); dir != "" {
+		d := strings.TrimSuffix(filepath.ToSlash(dir), "/")
+		return path == d || strings.HasPrefix(path, d+"/")
+	}
+	return true
+}
+
+// ActiveScopes 返回生效的分层：显式配了就用它，否则用内置默认。
+func (c IndexConfig) ActiveScopes() []IndexScope {
+	if len(c.Scopes) == 0 {
+		return BuiltinScopes()
+	}
+	out := make([]IndexScope, len(c.Scopes))
+	copy(out, c.Scopes)
+	for i := range out {
+		if out[i].Weight == 0 && !out[i].weightSet {
+			out[i].Weight = 1
+		}
+	}
+	return out
+}
+
+// SetWeight 显式设定权重，包括 0（静音这一路）。
+//
+// 存在的理由：零值是有意义的数据，所以「没写」与「写了 0」必须能区分。
+// 直接用 Weight 字段赋值表达不了后者，而那是配置解析与测试都需要的能力。
+func (sc *IndexScope) SetWeight(w float64) {
+	sc.Weight = w
+	sc.weightSet = true
+}
+
+// WeightIsSet 报告权重是不是显式写的。
+func (sc IndexScope) WeightIsSet() bool { return sc.weightSet }
 
 // MatchBranch 报告某条分支是否**参与索引**。
 //
@@ -577,11 +729,12 @@ var knownKeys = map[string]map[string]bool{
 		"lib": true, "model_path": true, "vocab": true,
 		"model_rev": true, "lang": true, "gate_threshold": true, "index_dir": true,
 	},
-	"commit": {"interval": true, "count": true},
-	"gc":     {"interval": true},
-	"sync":   {"interval": true, "disabled": true},
-	"search": {"body_cache_mb": true},
-	"index":  {"enabled": true, "include": true, "exclude": true, "async": true, "mmap": true},
+	"commit":      {"interval": true, "count": true},
+	"gc":          {"interval": true},
+	"sync":        {"interval": true, "disabled": true},
+	"search":      {"body_cache_mb": true},
+	"index":       {"enabled": true, "include": true, "exclude": true, "async": true, "mmap": true},
+	"index.scope": {"name": true, "branch": true, "dir": true, "weight": true},
 	"wordgraph": {
 		"enabled": true, "min_df": true, "max_df": true, "min_idf": true, "semantic_min_df": true,
 		"top_k": true, "cooccur_top_k": true, "semantic_top_k": true,
@@ -951,6 +1104,35 @@ func ParseFile(raw []byte) (*File, error) {
 			f.Index.Mmap = v
 			f.Index.mmapSet = true
 		}
+		if err := f.Index.Validate(); err != nil {
+			return nil, err
+		}
+	}
+	// [[index.scope]] 是数组段，必须写在 [index] 的 if 之外：
+	// 只有 scope 没有其它 [index] 键是完全合法的配置。
+	for _, sec := range doc.Arrays["index.scope"] {
+		const ctx = "[[index.scope]]"
+		var sc IndexScope
+		var err error
+		if sc.Name, err = str(sec, ctx, "name"); err != nil {
+			return nil, err
+		}
+		if sc.Branch, err = str(sec, ctx, "branch"); err != nil {
+			return nil, err
+		}
+		if sc.Dir, err = str(sec, ctx, "dir"); err != nil {
+			return nil, err
+		}
+		if v, set, verr := numberIfSet(sec, ctx, "weight"); verr != nil {
+			return nil, verr
+		} else if set {
+			sc.Weight = v
+			sc.weightSet = true
+		}
+		f.Index.Scopes = append(f.Index.Scopes, sc)
+	}
+	// 数组段在 [index] 节不存在时也要校验，所以单独跑一次。
+	if len(f.Index.Scopes) > 0 {
 		if err := f.Index.Validate(); err != nil {
 			return nil, err
 		}
@@ -1551,6 +1733,19 @@ func integerIfSet(sec map[string]Value, section, key string) (val int64, set boo
 		return 0, false, nil
 	}
 	v, err := integer(sec, section, key)
+	if err != nil {
+		return 0, false, err
+	}
+	return v, true, nil
+}
+
+// numberIfSet 与 integerIfSet 同理：区分「没写」与「写了 0」。
+// scope 的 weight 需要这个区分——0 是「静音这一路」的合法取值。
+func numberIfSet(sec map[string]Value, section, key string) (val float64, set bool, err error) {
+	if _, ok := sec[key]; !ok {
+		return 0, false, nil
+	}
+	v, err := number(sec, section, key)
 	if err != nil {
 		return 0, false, err
 	}

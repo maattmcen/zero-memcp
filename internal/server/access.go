@@ -292,12 +292,29 @@ func (s *Server) branchLocked(project, branch string) bool {
 	return locked
 }
 
-// executableBlock 判断调用者能否把某个块当规则执行（注入系统提示）。
+// callMayInject 报告本次调用是否声明了一个带 inject 列表的 role。
 //
-// 注入是 x 位：一张没有 x 的凭证拿不到任何规则块，
-// 它在自己的世界里就没有宪法——这正是「不含 x 的凭证不注入」的意思。
-func (s *Server) executableBlock(c Caller, b memory.Block) bool {
-	return s.allowed(c, b.Project, b.Branch, configBitExecute)
+// 没声明 role（或 role 里没写 inject）就不注入。管理身份没有宪法——
+// 它管实例，不干活。
+func (s *Server) callMayInject(c Caller) bool {
+	role, ok := s.activeRole(c)
+	return ok && len(role.Inject) > 0
+}
+
+// injectBlock 判断这个块要不要注入本次调用的系统提示。
+//
+// 两个条件：role 的 inject 列表覆盖这个路径，且这张凭证读得到它。
+// 后者不能省——注入是「把内容交给调用方」，读不到的东西不能因为
+// 写了 inject 就递过去。
+func (s *Server) injectBlock(c Caller, b memory.Block) bool {
+	role, ok := s.activeRole(c)
+	if !ok {
+		return false
+	}
+	if !role.Injects(b.Project, b.Branch, b.Path) {
+		return false
+	}
+	return s.allowed(c, b.Project, b.Branch, configBitRead)
 }
 
 const (
@@ -308,7 +325,7 @@ const (
 
 // capBit 把权限位映射成能力字符。
 //
-//	r 读内容 · w 写内容 · x 规则注入
+//	r 读内容 · w 写指定路径 · x 自动落盘（服务端选落点）
 func capBit(perm uint8) rune {
 	switch perm {
 	case configBitRead:
