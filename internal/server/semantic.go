@@ -1116,13 +1116,12 @@ type job struct {
 	text string
 }
 
-// maxEmbedChars 是送进嵌入模型前允许的最大字符数。
+// maxEmbedChars 是直嵌（不切块）的字符上限，过了就直接切块。
 //
-// bge-m3 的上下文是 8192 token；中日韩字符大致一个 token 一个字，
-// 标点与数字会多一些。取 6000 是留够余量后的安全线。
-//
-// 这个数字不需要精确——它不是分词器，只是「明显超长就切块」的门槛。
-// 真正的长度判定由后端返回的 413 给出。
+// 后端的上下文按 **token** 算，这里只有 **字符**，两者没有固定换算：
+// 实测同一片文本 3,200 字能过、3,400 字 413（代码多，约 1.24 字/token）；
+// 纯中文 6,000 字也能过。所以这个数字只是个省一次请求的估算，
+// 真正的长度判定是后端返回的 413，413 之后走切块而不是截断。
 const maxEmbedChars = 6000
 
 // embedChunkChars 是长文档切块的块大小。
@@ -1142,6 +1141,7 @@ const embedChunkChars = 1500
 // 语义上不等于「零向量」——零向量是一个合法结果，nil 不是。
 func (s *Server) embedOneSlice(emb embed.Embedder, text, id string) ([]float32, error) {
 	runes := []rune(text)
+	direct := ""
 	if len(runes) <= maxEmbedChars {
 		v, err := emb.Embed(text)
 		if err == nil && v != nil {
@@ -1150,22 +1150,19 @@ func (s *Server) embedOneSlice(emb embed.Embedder, text, id string) ([]float32, 
 		if err == nil {
 			err = fmt.Errorf("backend returned an empty vector")
 		}
-		// 短文档也可能因为后端上下文更小而超限：截半再试一次。
-		half := truncateRunes(text, len(runes)/2)
-		if half == text || half == "" {
+		// 后端按 token 判长度，字符数只是估算：短文档也会 413。
+		// 这时**不能截断**——截断只留开头，后半段永不进向量且不报错。
+		// 掉到下面的切块路径，整篇照样进向量。
+		if transientEmbedError(err.Error()) {
 			return nil, err
 		}
-		s.logf("semantic: slice %s is %d chars and failed (%v); retrying with the first half", id, len(runes), err)
-		if v2, err2 := emb.Embed(half); err2 == nil && v2 != nil {
-			return v2, nil
-		}
-		return nil, err
+		direct = fmt.Sprintf(" (direct embed failed: %v)", err)
 	}
 
 	// 长文档：切块、逐块嵌入、取均值。
 	chunks := splitRunes(runes, embedChunkChars)
-	s.logf("semantic: slice %s is %d chars, over the embedding window; embedding %d chunks of %d and averaging",
-		id, len(runes), len(chunks), embedChunkChars)
+	s.logf("semantic: slice %s is %d chars, over the embedding window%s; embedding %d chunks of %d and averaging",
+		id, len(runes), direct, len(chunks), embedChunkChars)
 
 	vecs, err := emb.EmbedBatch(chunks)
 	if err != nil || len(vecs) != len(chunks) {
@@ -1250,19 +1247,6 @@ func meanVector(vecs [][]float32) []float32 {
 	return acc
 }
 
-// truncateRunes 按字符截断（不是字节），保证不切断 UTF-8 序列。
-//
-// 按字节截断会产生非法 UTF-8，而非法 UTF-8 在 JSON 编码时会被替换成
-// U+FFFD，送到后端就是一段看似正常、实则被悄悄改过的文本——错得
-// 无声无息。
-func truncateRunes(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	return string(r[:n])
-}
-
 // embedIsolate 在整批失败后二分重试，把能嵌的救回来。
 //
 // 返回长度与 jobs 等长的向量切片；嵌不进去的位置是 nil（调用方跳过并
@@ -1320,11 +1304,15 @@ func transientEmbedError(reason string) bool {
 	for _, sig := range []string{
 		"all providers failed", // 整条降级链都连不上
 		"connection refused",   // 后端没起来
+		"actively refused",     // Windows 的同一件事："actively refused it"
+		"connectex",            // Windows dial 错误前缀
 		"no such host",         // DNS 解析不了
-		"service unavailable",  // 503
-		"timeout",              // 超时（含 context deadline exceeded）
+		"network is unreachable",
+		"service unavailable", // 503
+		"timeout",             // 超时（含 context deadline exceeded）
 		"deadline exceeded",
 		"connection reset",
+		"forcibly closed", // Windows 的对端重置文案
 		"broken pipe",
 		"eof", // 对端提前关闭
 	} {
