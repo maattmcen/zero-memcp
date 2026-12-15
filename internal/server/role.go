@@ -97,7 +97,7 @@ func (s *Server) roleError(c Caller) error {
 // execRole 实现 role 动词（root only 的写操作）。
 //
 //	role ls
-//	role put <name> <proj>[@<br>[:<sub>]] <perm> [<spec> <perm> ...] [--inject <proj>[@<br>[:<sub>]] ...] [--note <text>]
+//	role put <name> <proj>[@<br>[:<sub>]] <perm> [<spec> <perm> ...] [--inject <proj>[@<br>[:<sub>]] ...] [--land <proj>@<br>:<tree>] [--note <text>]
 //	role bind <name> <identity> [<identity> ...]
 //	role unbind <name>
 //	role rm <name>
@@ -144,6 +144,9 @@ func (s *Server) execRole(rest string, c Caller) (TermResult, error) {
 					path = ":" + e.Path
 				}
 				lines = append(lines, fmt.Sprintf("      %s@%s%s %s", e.Project, branch, path, e.Perm))
+			}
+			if r.Land != "" {
+				lines = append(lines, fmt.Sprintf("      land %s", r.Land))
 			}
 			for _, e := range r.Inject {
 				branch := e.Branch
@@ -247,7 +250,7 @@ func splitRoleFlags(rest string) (pos string, flags map[string][]string) {
 func (s *Server) rolePut(body string, flags map[string][]string, c Caller) (TermResult, error) {
 	fields := strings.Fields(body)
 	if len(fields) < 3 {
-		return TermResult{}, errors.New("usage: role put <name> <project>[@<branch>[:<subtree>]] <perm> [<spec> <perm> ...] [--inject <spec> ...] [--note <text>]")
+		return TermResult{}, errors.New("usage: role put <name> <project>[@<branch>[:<subtree>]] <perm> [<spec> <perm> ...] [--inject <spec> ...] [--land <project>@<branch>:<tree>] [--note <text>]")
 	}
 	name := fields[0]
 	if err := acl.ValidateRoleName(name); err != nil {
@@ -256,6 +259,10 @@ func (s *Server) rolePut(body string, flags map[string][]string, c Caller) (Term
 	note := ""
 	if v := flags["note"]; len(v) > 0 {
 		note = v[0]
+	}
+	land := ""
+	if v := flags["land"]; len(v) > 0 {
+		land = strings.TrimSpace(v[0])
 	}
 	injectSpecs := flags["inject"]
 	args := fields[1:]
@@ -287,6 +294,28 @@ func (s *Server) rolePut(body string, flags map[string][]string, c Caller) (Term
 		injects = append(injects, e)
 	}
 
+	// 落点必须在自己的边界之内：land 是 `proj@branch:tree`，与其它边界
+	// 同一套语法，也同样要有一条 x 权限的边界覆盖它。
+	if land != "" {
+		le, err := acl.ParseRoleSpec(land)
+		if err != nil {
+			return TermResult{}, fmt.Errorf("role put: --land %w", err)
+		}
+		if le.Branch == "" || le.Path == "" {
+			// 两条分开报只让文案长一倍：调用方能做的修补是同一个——
+			// 把 <project>@<branch>:<tree> 三段写全。
+			return TermResult{}, invalidf(map[string]any{"land": land},
+				"role put: --land %q must name a branch and a tree; write it as <project>@<branch>:<tree>", land)
+		}
+		// 用同一个判定函数问「这些边界放不放行 land」——不另写一套前缀
+		// 匹配，否则两套规则迟早会不一致。
+		if !(acl.Role{Entries: entries}).Allows(le.Project, le.Branch, le.Path, configBitExecute) {
+			return TermResult{}, invalidf(map[string]any{"land": land},
+				"role put: --land %q is not covered by any entry with x (auto-land) permission; add an entry for %s@%s:%s with x",
+				land, le.Project, le.Branch, le.Path)
+		}
+	}
+
 	// 天花板校验：role 的每一条都必须在**管理员自己的**凭证范围之内。
 	//
 	// 用管理员的天花板而不是某个被绑身份的天花板：role 是给多个身份共享的
@@ -307,7 +336,7 @@ func (s *Server) rolePut(body string, flags map[string][]string, c Caller) (Term
 
 	// 保留已有的绑定（重新定义边界不该顺手把谁能用丢了）。
 	prev, hadPrev := s.roles.Lookup(name)
-	role := acl.Role{Name: name, Entries: entries, Inject: injects, Note: note}
+	role := acl.Role{Name: name, Entries: entries, Inject: injects, Note: note, Land: land}
 	if hadPrev {
 		role.BoundTo = prev.BoundTo
 		role.UpdatedAt = prev.UpdatedAt
@@ -317,8 +346,8 @@ func (s *Server) rolePut(body string, flags map[string][]string, c Caller) (Term
 	}
 	saved, _ := s.roles.Lookup(name)
 	return TermResult{
-		Text: fmt.Sprintf("role %s saved: %d entr%s, %d inject subtree(s), bound to %v",
-			name, len(entries), plural(len(entries)), len(injects), saved.BoundTo),
+		Text: fmt.Sprintf("role %s saved: %d entr%s, %d inject subtree(s), land=%s, bound to %v",
+			name, len(entries), plural(len(entries)), len(injects), dashIfEmpty(saved.Land), saved.BoundTo),
 		Structured: map[string]any{"role": saved},
 	}, nil
 }
@@ -346,6 +375,14 @@ func (s *Server) roleBind(body string) (TermResult, error) {
 		Text:       fmt.Sprintf("role %s bound to %v", name, r.BoundTo),
 		Structured: map[string]any{"role": r},
 	}, nil
+}
+
+// dashIfEmpty 让空值在给人看的输出里显成一个短横，而不是一片空白。
+func dashIfEmpty(v string) string {
+	if v == "" {
+		return "-"
+	}
+	return v
 }
 
 func plural(n int) string {

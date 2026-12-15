@@ -48,13 +48,6 @@ type Caller struct {
 	// 越界会在 planWrite 里被拒，与 --branch 完全同一条路径。
 	Branch string
 
-	// Session 是调用方声明的会话标识（HTTP 头 X-Memcp-Session）。
-	//
-	// 它不参与鉴权，只用于事件溯源：资源变更事件带上 origin.session，
-	// 客户端据此判断「这次变更是不是我自己这一轮造成的」。没有它，
-	// 「自己写的记忆唤醒自己」就只能靠节流硬压，压不准。
-	Session string
-
 	// Gated 是这张凭证上被按住、需要临时授权才生效的能力位。
 	//
 	// 它不是「额外能力」，而是给 cap 已有的位加一道闸门：凭证声明
@@ -69,6 +62,18 @@ func (c Caller) canWrite() bool { return hasCap(c.Cap, 'w') }
 // 与 canWrite 是两件事：w 是「写到这个地址」，x 是「落到时间桶」。
 // 早先两者都查 w，于是「这个分支只许自动落盘、不许直接改文件」表达不出来。
 func (c Caller) canAutoLand() bool { return hasCap(c.Cap, 'x') }
+
+// requireAutoLand 在缺 x 时给出统一的那条拒绝，顺带指明替代写法。
+//
+// 三个动词（put / put --where / ref）都靠它落地：同一个判据写三遍，
+// 改一次漏两处是迟早的事。hint 是给调用方的出路——只报「不许」而不说
+// 「改用 write」的话，下一步只能靠猜。
+func (c Caller) requireAutoLand(hint string) error {
+	if c.canAutoLand() {
+		return nil
+	}
+	return fmt.Errorf("credential lacks x capability (this verb lands into a time bucket chosen by the service; %s)", hint)
+}
 
 // hasCap 判断能力串里有没有某一位。空串表示不限制，全部允许。
 func hasCap(cap string, bit rune) bool {
@@ -85,14 +90,7 @@ func hasCap(cap string, bit rune) bool {
 //  2. Query:  ?token=<jwt>
 //  3. 本机且未带 token：降级为 root（单机开发直连）
 func (s *Server) authenticate(r *http.Request) (Caller, error) {
-	// 会话标识在入口读一次，所有出口都带上。
-	//
-	// 只挂在 token 分支上是不够的：本机免签路径（未强制鉴权时降级为
-	// root）也照样写记忆、照样推进分支，于是它产生的事件没有 session，
-	// 客户端就无法判断「这次变更是不是我自己造成的」——自激循环的
-	// 第一道防线直接失效。实测就是这么漏的。
-	sess := strings.TrimSpace(r.Header.Get("X-Memcp-Session"))
-	// 写入分支同样是传输层事实：给了就落在这一条版本线上。
+	// 写入分支是传输层事实：给了就落在这一条版本线上。
 	branchHdr := strings.TrimSpace(r.Header.Get("X-Memcp-Branch"))
 
 	// X-Memcp-Role 是「本次调用声明一个收窄档案」。
@@ -233,10 +231,7 @@ func (s *Server) authenticate(r *http.Request) (Caller, error) {
 			Mount:    mnt,
 			Cap:      capStr,
 			JTI:      claims.JTI,
-			// 会话标识由客户端声明，只用于事件溯源，不参与鉴权。
-			// 它不在凭证里：会话是易变的，凭证是长期身份。
-			Session: sess,
-			Branch:  branchHdr,
+			Branch:   branchHdr,
 			// Role 同样由客户端声明，但它只能收窄（见 role.go 的不变式），
 			// 所以自报不构成提权通道。
 			Role:  reqRole,
@@ -257,7 +252,6 @@ func (s *Server) authenticate(r *http.Request) (Caller, error) {
 	if s.isLocal(r) && !s.cfg.EnforceAuth {
 		// 单机未强制鉴权时，降级为配置里的真实 root 用户（全能力、全命名空间）。
 		c := s.rootCaller()
-		c.Session = sess
 		c.Branch = branchHdr
 		return c, nil
 	}
@@ -306,6 +300,11 @@ func (s *Server) execWhoami(c Caller) string {
 				sb.WriteString(fmt.Sprintf("Groups: %s\n", strings.Join(groups, ", ")))
 			}
 		}
+	}
+	// 落点也报：调用方（插件）拿它当自己的簿记——「这一轮的记录落到哪」。
+	// 与 /identity 的 land 同一个来源，两条路给同一个答案。
+	if r, ok := s.activeRole(c); ok && r.Land != "" {
+		sb.WriteString(fmt.Sprintf("Land: %s\n", r.Land))
 	}
 	return strings.TrimSpace(sb.String())
 }

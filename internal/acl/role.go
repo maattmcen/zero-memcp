@@ -71,6 +71,15 @@ type Role struct {
 	// 空 Inject = 什么都不注入。注入必须显式点名，不是默认给的——
 	// 把整个仓库塞进系统提示和把一句话塞进去，代价差三个量级。
 	Inject []RoleEntry `json:"inject,omitempty"`
+	// Land 是这个 role 自动落盘的落点，写法 `proj@branch:tree`。
+	//
+	// 服务端不认任何「默认落点」：轮次落到哪棵树是**调用方**的簿记，
+	// 而调用方从 /identity 读回这一条。空表示「这个 role 不许自动落盘」——
+	// 落点是显式给的，不是猜的。
+	//
+	// 它同时受 Entries 约束：Land 的 project/branch/tree 必须被某条
+	// `x` 权限的边界覆盖，否则定义时就报错（写不进去比写错地方便宜）。
+	Land string `json:"land,omitempty"`
 	// BoundTo 是允许使用这个 role 的凭证身份（claims.name）。
 	BoundTo []string `json:"bound_to,omitempty"`
 	// Tuning 是这个 role 自己的数值门槛（覆盖率、碎片判据、席位……）。

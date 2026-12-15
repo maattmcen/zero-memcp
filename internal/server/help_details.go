@@ -3,7 +3,7 @@ package server
 // 动词帮助页：每条动词的 Detail 常量。
 // 共用页面的动词（remote/fetch/push/sync/merge 等）共用一个常量。
 
-const detail_put = `put [<tree>] [--session <id>] [--where] [--at <RFC3339>] [--as <name>] $TEXT
+const detail_put = `put [<tree>] [--where] [--at <RFC3339>] [--as <name>] $TEXT
 
 Store content in a memory tree. If no target is given, the service chooses a default destination based on the stream declaration in SKILL.md;
 when a tree path is specified, content is written as a new entry in that subtree.
@@ -20,16 +20,16 @@ Probe destination without writing:
   cmd:  put --where [<tree>]
 
 Write one piece of a turn instead of a standalone entry:
-  cmd: put notes/todo --session 01a243ea-6196-723a-8dec-7cf98b2440ae --at 2026-11-11T11:30:32.322+08:00 --as q.md $TEXT
+  cmd: put notes/todo --at 2026-11-11T11:30:32.322+08:00 --as q.md $TEXT
 
 A turn is written one piece at a time: q.md, a.md, then the reasoning slices
 t/001.md, t/002.md, ... (numbered from 001). Every piece of one turn carries
-the same --at and the same --session, which is what puts them in one directory:
+the same --at, which is what puts them in one directory:
 
-  sessions/<session>/<date>/<slot>/<turn>/q.md  a.md  t/001.md  src.md
+  <tree>/<date>/<slot>/<turn>/q.md  a.md  t/001.md  src.md
 
---session <id> is required for a piece: a turn always belongs to a session, and
-the id becomes a path segment (letters, digits, '.', '_', '-'; at most 96 bytes).
+The tree is whatever you name as the target (or whatever your role's land says);
+the service does not know or care which conversation a turn belongs to.
 --at <RFC3339> names which turn this piece belongs to: the same --at always
 lands in the same turn directory, and does not consume a sequence number.
 --as <name> is this piece's file name inside that turn directory. It must be a
@@ -284,9 +284,9 @@ read <addr> [<addr> ...]
 Read full entries. Multiple entries can be read at once to reduce round trips.
 
 A turn stores its pieces as separate files in one directory. The directory lives
-under its session, then the local date, then the 10-minute slot of that day:
+under its tree, then the local date, then the 10-minute slot of that day:
 
-    sessions/6f1b0d2a-4c33-7a91-b2c8-0d5e1a9f3746/2026-11-25/062/102445.583660-1-hostA/
+    2026-11-25/062/102445.583660-1-hostA/
         q.md        the question
         a.md        the answer
         t/001.md    reasoning, piece 1
@@ -307,12 +307,12 @@ Sliding exists because the next question after finding one memory is almost alwa
 guess the neighbouring address.
 
 An address is what recall / log / ls return, e.g.
-BlackEggAI/zero@main.chat:sessions/6f1b0d2a-4c33-7a91-b2c8-0d5e1a9f3746/2026-11-25/062/102445.583660-1-hostA
+BlackEggAI/zero@main.chat:notes/2026-11-25/062/102445.583660-1-hostA
 
 Directories with recall: off cannot be read; if the declaration says "do not surface this," read must not return the full text,
 or the declaration is meaningless.
 
-Example: read BlackEggAI/zero@main.chat:sessions/6f1b0d2a-…/2026-11-25/062/102445.583660-1-hostA
+Example: read BlackEggAI/zero@main.chat:notes/2026-11-25/062/102445.583660-1-hostA
          read <that turn>/t/001.md      just the first reasoning piece
 
 Output shape:
@@ -382,20 +382,14 @@ unknown.
 
 Use this for "what have I been doing lately?" or "where did I leave off?" instead of listing directories.
 
---session <id> pulls one whole conversation out, oldest first. A session is a
-continuous stretch of turns; its id is not in the path (a turn's directory is
-named by time), so this reads the provenance sidecar of each turn. That is one
-read per turn, not one per piece — a few thousand turns is a one-off cost, while
-per-piece would be a hundred thousand reads for one verb.
-
-Output is chronological because a conversation is read from the start: newest-first
-would cut off the beginning, and the beginning is where "why were we talking about
-this" lives. --all lifts the default cap of 50 turns.
+For one conversation, narrow to a time range instead: a conversation is a
+contiguous stretch of turns, and each turn's directory name carries its time.
+The service does not record conversation ids — that bookkeeping belongs to the
+caller, not to the store.
 
 Example:
     log 20
     log 10 --scope BlackEggAI/weft@main:record
-    log --session 8f2a1c04-1111-2222-3333-444455556666
 `
 
 const detail_ls = `
@@ -587,7 +581,7 @@ Persisted in <data>/system/tune.json (server defaults) and roles.json
 
 const detail_role = `
 role ls
-role put <name> <project>[@<branch>[:<subtree>]] <perm> [<spec> <perm> ...] [--inject <spec> ...] [--note <text>]
+role put <name> <project>[@<branch>[:<subtree>]] <perm> [<spec> <perm> ...] [--inject <spec> ...] [--land <project>@<branch>:<tree>] [--note <text>]
 role bind <name> <identity> [<identity> ...]
 role unbind <name>
 role rm <name>
@@ -622,6 +616,12 @@ x = auto-land (put/ref/ledger - the service picks the landing spot).
 system prompt (GET /identity). Injection belongs to the role, not to the
 token: a credential with no role declared gets nothing injected - a
 management identity runs the instance, it is not a working agent.
+
+--land <project>@<branch>:<tree> names where this role's automatic writes go
+(GET /identity reports it as "land", whoami as a "Land:" line). The service
+does not pick a landing tree for anyone: the caller reads this back and uses
+it. It must be covered by an entry that carries x, otherwise the role could
+not write there anyway.
 
 Example:
   role put essay "BlackEggAI/zero@main:skills/essay" rwx --inject "BlackEggAI/zero@main:skills/law"

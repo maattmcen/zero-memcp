@@ -33,9 +33,9 @@ var zeroGrammar = term.NewGrammar(dataWordsAreTheCallers([]term.Op{
 		PayloadType:    term.PayloadVar,
 		PayloadSpan:    term.SpanVerbatim,
 		TableIsPayload: true,
-		Flags:          []string{"session", "where", "dry-run", "at", "as", "branch"},
+		Flags:          []string{"where", "dry-run", "at", "as", "branch"},
 		Valueless:      []string{"where", "dry-run"},
-		Usage:          "put [<path>] [--branch <proj>[@<br>]] [--session <id>] [--at <RFC3339>] [--as <name>] $TEXT",
+		Usage:          "put [<path>] [--branch <proj>[@<br>]] [--at <RFC3339>] [--as <name>] $TEXT",
 		// Detail 是 help put 的正文。它住在动词声明里而不是 help.go：
 		// 一个动词的用法和它的解释分开写，改一处忘一处是迟早的事。
 	},
@@ -44,7 +44,6 @@ var zeroGrammar = term.NewGrammar(dataWordsAreTheCallers([]term.Op{
 		Detail: detail_ref,
 		Kind:   term.KindFlags,
 		Target: true,
-		Flags:  []string{"session"},
 		Usage:  "ref <tree> <addr>",
 	},
 	{
@@ -105,12 +104,11 @@ var zeroGrammar = term.NewGrammar(dataWordsAreTheCallers([]term.Op{
 		Usage:    "grep [-i] [-c | -l] <pattern> --in <addr>[,<addr>...]",
 	},
 	{
-		Name:      "log",
-		Detail:    detail_log,
-		Kind:      term.KindFlags,
-		Flags:     []string{"scope", "session", "all"},
-		Valueless: []string{"all"},
-		Usage:     "log [N] [--scope <tree>] [--session <id> [--all]]",
+		Name:   "log",
+		Detail: detail_log,
+		Kind:   term.KindFlags,
+		Flags:  []string{"scope"},
+		Usage:  "log [N] [--scope <tree>]",
 	},
 	{
 		Name:      "ls",
@@ -214,8 +212,8 @@ var zeroGrammar = term.NewGrammar(dataWordsAreTheCallers([]term.Op{
 		Name:   "role",
 		Detail: detail_role,
 		Kind:   term.KindFlags,
-		Flags:  []string{"note", "inject"},
-		Usage:  "role ls | put <name> <spec> <perm> [...] [--inject <spec>...] | bind <name> <identity>... | unbind <name> | rm <name>",
+		Flags:  []string{"note", "inject", "land"},
+		Usage:  "role ls | put <name> <spec> <perm> [...] [--inject <spec>...] [--land <spec>] | bind <name> <identity>... | unbind <name> | rm <name>",
 	},
 	{
 		Name:   "tune",
@@ -593,7 +591,6 @@ func slotCodeOf(kind RefusalKind) int {
 //
 // 四个动词的内部协议与 termcp 的语法不完全一致，这里是唯一需要还原的地方：
 //
-//	put/ref     动词从 rest 头部读一个 `@<session>` 位置词（不是 --session）
 //	put/write   动词要求正文写在 `-- <body>` 之后（不是原生 payload 位置）
 //	diff/cp/mv/archive  动词以 `->` 分隔源与目标（`->` 在 termcp 里是重定向符，
 //	            所以对外统一写 `--to`；调用方写 `->` 也会在入口处归一，见
@@ -628,36 +625,12 @@ func reconstructCmd(st directive.Statement) string {
 		toVal = *v
 		delete(st.Flags, "to")
 	}
-	// `--session` 还原成动词认识的 `@<sess>` 位置词——**只有 put/ref**。
-	//
-	// 这两个动词从 rest 头部读一个 `@<sess>` 位置词，而 termcp 语法里
-	// 它写作 `--session`。别的动词不是这样：log --session <id> 要的是
-	// 「把这条会话拎出来」，把它改写成位置词会让 log 收到一个叫 `@<id>`
-	// 的 scope，然后报「没有这一天」。
-	//
-	// 早先这里对所有动词都改写。put 之外没人用 --session，所以没暴露；
-	// 加上 log --session 之后，它立刻变成「参数收下了、但没生效」——
-	// 最贵的一种失败。
-	sessVal := ""
-	if st.Op == "put" || st.Op == "ref" {
-		if v, ok := st.Flags["session"]; ok && v != nil && *v != "" {
-			sessVal = *v
-			if !strings.HasPrefix(sessVal, "@") {
-				sessVal = "@" + sessVal
-			}
-			delete(st.Flags, "session")
-		}
-	}
-
 	for k, v := range st.Flags {
 		if v == nil || *v == "" {
 			parts = append(parts, "--"+k)
 		} else {
 			parts = append(parts, "--"+k, *v)
 		}
-	}
-	if sessVal != "" {
-		parts = append(parts, sessVal)
 	}
 	// Args 原样拼回。
 	//
