@@ -538,8 +538,8 @@ func (r *Repo) unsealedNodes(ref string) (map[string]*dirtyNode, error) {
 	if err != nil || len(nodes) == 0 {
 		return nil, err
 	}
-	for dir, n := range nodes {
-		if n.sealed {
+	for dir := range nodes {
+		if r.isSealedOnDisk(ref, dir) {
 			delete(nodes, dir)
 		}
 	}
@@ -547,6 +547,27 @@ func (r *Repo) unsealedNodes(ref string) (map[string]*dirtyNode, error) {
 		return nil, nil
 	}
 	return nodes, nil
+}
+
+// isSealedOnDisk 按当前水位与盘上工作层文件判断该目录是否已折叠。
+//
+// 不能只看缓存节点上的 sealed 标记：同一数据目录可能被另一个 Repo
+// 实例提交并写水位（服务端自己持有一个、调用方又 Open 了一个），
+// 缓存里的 bool 看不见那次变化，Pending() 会永远报 1。
+func (r *Repo) isSealedOnDisk(ref, dir string) bool {
+	rec, err := r.readSeal(ref)
+	if err != nil {
+		return false
+	}
+	want := rec.Files[r.sealKey(ref, dir)]
+	if want == "" {
+		return false
+	}
+	raw, err := r.FS().ReadFile(r.dirtyFilePath(ref, dir))
+	if err != nil {
+		return false
+	}
+	return hashBytes(raw) == want
 }
 
 // unsealedDirs 是 unsealedNodes 的目录名视图（按深度升序）。
