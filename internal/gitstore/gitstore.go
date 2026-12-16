@@ -2140,12 +2140,50 @@ func (r *Repo) Copy(from, to, path string) error {
 	return r.CopyAs(from, path, to, path)
 }
 
+// CheckFileParents 检查文件路径的每一级父目录，允许目录尚不存在。
+// TreeAt 沿历史树走到父目录；工作层按目录独立存储，必须逐级查。
+func (r *Repo) CheckFileParents(ref, path string) error {
+	dir, _ := splitDirName(filepath.ToSlash(path))
+	if dir == "" {
+		return nil
+	}
+	if err := r.syncDirtyWriter(); err != nil {
+		return err
+	}
+	release, err := r.beginWorkLayerRead()
+	if err != nil {
+		return err
+	}
+	defer release()
+	ref = normalizeRef(ref)
+	if _, err := r.TreeAt(ref, dir); err != nil {
+		return err
+	}
+	for dir != "" {
+		parent, name := splitDirName(dir)
+		n, err := r.loadDirtyNode(ref, parent)
+		if err != nil {
+			return err
+		}
+		if n != nil {
+			if item, ok := n.set[name]; ok && item.Mode != "40000" {
+				return fmt.Errorf("%s is not a directory", dir)
+			}
+		}
+		dir = parent
+	}
+	return nil
+}
+
 // CopyAs 把 srcPath 的内容复制到 dstPath。
 //
 // 跨分支搬运时源路径和目标路径经常不同（比如把带日期的切片挪进
 // quarantine/xxx.md），所以必须分开传。只传一个 path 的版本在
 // 「改了目标路径」时会静默用源路径落盘——不报错，只是放错地方。
 func (r *Repo) CopyAs(from, srcPath, to, dstPath string) error {
+	if err := r.CheckFileParents(to, dstPath); err != nil {
+		return err
+	}
 	data, err := r.Read(from, srcPath)
 	if err != nil {
 		return err
