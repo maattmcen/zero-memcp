@@ -2181,6 +2181,9 @@ func (r *Repo) CheckFileParents(ref, path string) error {
 // quarantine/xxx.md），所以必须分开传。只传一个 path 的版本在
 // 「改了目标路径」时会静默用源路径落盘——不报错，只是放错地方。
 func (r *Repo) CopyAs(from, srcPath, to, dstPath string) error {
+	if err := r.CheckFileParents(from, srcPath); err != nil {
+		return err
+	}
 	if err := r.CheckFileParents(to, dstPath); err != nil {
 		return err
 	}

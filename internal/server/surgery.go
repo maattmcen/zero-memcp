@@ -449,10 +449,18 @@ func (s *Server) execCrossBranch(rest string, c Caller, isMove bool) (string, er
 				return "", fmt.Errorf("destination %s conflicts with file %s", op.target, op.target[:i])
 			}
 		}
+		// 工作层按目录存储，查叶子仍可能读到被祖先文件遮住的历史版本。
+		if err := repo.CheckFileParents(op.branch, op.path); err != nil {
+			return "", fmt.Errorf("source %s:%s: %w", op.branch, op.path, err)
+		}
 		if _, found, err := repo.ReadPathSHA(op.branch, op.path); err != nil {
 			return "", err
 		} else if !found {
 			return "", fmt.Errorf("source file %s:%s not found", op.branch, op.path)
+		}
+		// SHA 存在不保证能读到 blob；在写入第一项之前验证整批源文件。
+		if _, err := repo.Read(op.branch, op.path); err != nil {
+			return "", fmt.Errorf("source %s:%s: %w", op.branch, op.path, err)
 		}
 		// 整批先查，不能等到逐个 CopyAs 时才发现后一个目标的祖先被占用。
 		if err := repo.CheckFileParents(dstBranch, op.target); err != nil {
