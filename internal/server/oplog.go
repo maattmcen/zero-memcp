@@ -475,7 +475,7 @@ func (l *opLog) Reset(baseTree string) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, l.file); err != nil {
+	if err := renameWithRetry(tmp, l.file); err != nil {
 		return err
 	}
 	// 目录项也要刷：rename 本身不保证目录项已落盘。

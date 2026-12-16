@@ -59,7 +59,7 @@ func (s *Server) putSSHKey(name, text string) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(tmpName, path); err != nil {
+	if err := renameWithRetry(tmpName, path); err != nil {
 		return err
 	}
 	return syncDirectory(s.sshKeyDir())

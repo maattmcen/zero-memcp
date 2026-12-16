@@ -108,7 +108,7 @@ func applySettingsEdits(path string, edits map[string]map[string]string) ([]stri
 	if err := tmp.Close(); err != nil {
 		return nil, fmt.Errorf("close temp file: %w", err)
 	}
-	if err := os.Rename(tmpName, path); err != nil {
+	if err := renameWithRetry(tmpName, path); err != nil {
 		return nil, fmt.Errorf("replace config: %w", err)
 	}
 	return changed, nil

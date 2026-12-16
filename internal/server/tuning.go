@@ -551,7 +551,7 @@ func (s *Server) saveTuning(t Tuning) error {
 	if err := os.WriteFile(tmp, append(b, '\n'), 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	return renameWithRetry(tmp, path)
 }
 
 // loadTuning 读回上次 tune 的结果。没有文件就用出厂值。

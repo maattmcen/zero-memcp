@@ -142,7 +142,7 @@ func (s *Server) putConfig(body string) (string, error) {
 	if err := os.Chmod(tmpName, 0o600); err != nil {
 		return "", err
 	}
-	if err := os.Rename(tmpName, s.cfg.ConfigFile); err != nil {
+	if err := renameWithRetry(tmpName, s.cfg.ConfigFile); err != nil {
 		return "", err
 	}
 
@@ -366,5 +366,5 @@ func writeFileAtomic(path, content string) error {
 	if err := os.Chmod(name, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(name, path)
+	return renameWithRetry(name, path)
 }

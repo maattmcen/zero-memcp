@@ -184,7 +184,7 @@ func (h *TreeWatchHub) saveSnapshot(watches map[string][]TreeWatch) {
 	if err := tmp.Close(); err != nil {
 		return
 	}
-	_ = os.Rename(name, h.path)
+	_ = renameWithRetry(name, h.path)
 }
 
 // validateWatchAddr 拒绝不可能存在的关注目标。

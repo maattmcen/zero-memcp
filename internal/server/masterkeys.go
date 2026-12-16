@@ -502,7 +502,7 @@ func (s *Server) writeKeyRecords(recs []keyRecord) error {
 	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, s.masterKeysPath())
+	return renameWithRetry(tmp, s.masterKeysPath())
 }
 
 // ticketExpiry 取回某 nonce 已登记的过期时间（票据由本服务签发）。

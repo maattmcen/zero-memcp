@@ -175,5 +175,5 @@ func (s *Server) saveOpSyncState() error {
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	return renameWithRetry(tmp, path)
 }
