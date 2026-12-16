@@ -2191,18 +2191,51 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// supportedProtocolVersions 是服务端真能接的协议版本。列的是 MCP 已发布的
+// 修订版；客户端报的版本在里面就原样回显，不在就回落到 defaultProtocolVersion。
+var supportedProtocolVersions = map[string]bool{
+	"2025-11-25": true,
+	"2025-06-18": true,
+	"2025-03-26": true,
+	"2024-11-05": true,
+	"2024-10-07": true,
+}
+
+const defaultProtocolVersion = "2025-11-25"
+
+// negotiateProtocolVersion 从 initialize 的 params 里读 protocolVersion，
+// 在白名单内就回显，否则回落。params 为空或解析失败同样回落 —— 宁可用最稳的
+// 版本连上，也不要因为客户端没传参就拒掉。
+func negotiateProtocolVersion(params json.RawMessage) string {
+	if len(params) == 0 {
+		return defaultProtocolVersion
+	}
+	var p struct {
+		ProtocolVersion string `json:"protocolVersion"`
+	}
+	if err := json.Unmarshal(params, &p); err != nil {
+		return defaultProtocolVersion
+	}
+	if supportedProtocolVersions[p.ProtocolVersion] {
+		return p.ProtocolVersion
+	}
+	return defaultProtocolVersion
+}
+
 func (s *Server) dispatchMCP(ctx context.Context, method string, params json.RawMessage, c Caller) (any, error) {
 	switch method {
 	case "initialize":
-		// 协议版本如实声明为 2026-07-28：这是引入 subscriptions/listen 的
-		// 修订版。早先这里写 2024-11-05，同时 serverInfo.transport 声称
-		// "streamable-http"——两处都是假的（当时只收 POST、没有事件流）。
+		// 协议版本必须协商，不能硬写。
 		//
-		// 现在这个版本号有依据：本服务实现了 subscriptions/listen、
-		// notifications/subscriptions/acknowledged 与
-		// notifications/resources/updated。
+		// 2026-12-12 实测：ZCode 客户端只认 2025-11-25 / 2025-06-18 /
+		// 2025-03-26 / 2024-11-05 / 2024-10-07，收到硬写的 2026-07-28
+		// 直接判连接失败（event=mcp.server.failed，23ms 内断），工具因此
+		// 不出现在会话里 —— 而且是从「连接层」断的，客户端里看不到报错详情。
+		//
+		// 所以：客户端要的版本在白名单里就原样回，否则回落到我们支持的最稳版本。
+		// 每次重构建都要验一遍（12-11 打过的补丁 12-12 重构建时被冲掉了）。
 		return map[string]any{
-			"protocolVersion": "2026-07-28",
+			"protocolVersion": negotiateProtocolVersion(params),
 			"capabilities": map[string]any{
 				"tools": map[string]any{},
 				// resources 让客户端知道可以订阅资源变更。
