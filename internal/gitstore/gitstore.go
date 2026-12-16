@@ -112,8 +112,11 @@ type Repo struct {
 	// 存的是「整份锁表」而不是单个分支：首次访问走一次目录，之后全部
 	// 命中内存；只缓存单个分支的话，没被锁的分支（绝大多数）每查一次
 	// 仍要回一次盘——而那恰好是最常见的情形。
-	lockMu    sync.Mutex
-	lockCache atomic.Pointer[map[string]string]
+	// lockTokPtr 是一槽 channel 令牌，串行化「读锁表 / 改锁表 / 失效缓存」。
+	// 项目门禁禁止 sync.Mutex（internal/guard/nomutex_test.go），且令牌带
+	// 超时上界，不会像 Lock() 那样无限等。
+	lockTokPtr atomic.Pointer[chan struct{}]
+	lockCache  atomic.Pointer[map[string]string]
 
 	// reap 保护「回收删工作层文件」与「读者读文件」不重叠（见 dirty.go）。
 	reap reapGate
@@ -150,6 +153,36 @@ func (r *Repo) writerTok() chan struct{} {
 		return ch
 	}
 	return *r.writerTokPtr.Load()
+}
+
+// lockTok 返回锁表令牌（懒创建）。零值 Repo 也能用。
+func (r *Repo) lockTok() chan struct{} {
+	if p := r.lockTokPtr.Load(); p != nil {
+		return *p
+	}
+	ch := make(chan struct{}, 1)
+	if r.lockTokPtr.CompareAndSwap(nil, &ch) {
+		return ch
+	}
+	return *r.lockTokPtr.Load()
+}
+
+// lockTableToken 取锁表令牌，返回释放函数。超时返回错误而不是无限等待。
+func (r *Repo) lockTableToken(what string) (func(), error) {
+	ch := r.lockTok()
+	select {
+	case ch <- struct{}{}:
+		return func() { <-ch }, nil
+	default:
+	}
+	t := time.NewTimer(5 * time.Second)
+	defer t.Stop()
+	select {
+	case ch <- struct{}{}:
+		return func() { <-ch }, nil
+	case <-t.C:
+		return nil, fmt.Errorf("%s: 等锁表令牌超时（5s）", what)
+	}
 }
 
 // lockWriter 取写者令牌，返回释放函数。超时后返回错误而不是无限等待。

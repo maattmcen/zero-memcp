@@ -36,8 +36,11 @@ func (r *Repo) LockBranch(branch string) (string, error) {
 	if sha == "" {
 		return "", fmt.Errorf("branch %q does not exist or has no commits", branch)
 	}
-	r.lockMu.Lock()
-	defer r.lockMu.Unlock()
+	done, err := r.lockTableToken("LockBranch")
+	if err != nil {
+		return "", err
+	}
+	defer done()
 	path := r.lockPath(name)
 	if err := r.FS().MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return "", err
@@ -52,8 +55,11 @@ func (r *Repo) LockBranch(branch string) (string, error) {
 // UnlockBranch 解除锁定。未加锁时返回 false。
 func (r *Repo) UnlockBranch(branch string) (bool, error) {
 	name := normalizeRef(branch)
-	r.lockMu.Lock()
-	defer r.lockMu.Unlock()
+	done, err := r.lockTableToken("UnlockBranch")
+	if err != nil {
+		return false, err
+	}
+	defer done()
 	path := r.lockPath(name)
 	if _, err := r.FS().Stat(path); err != nil {
 		if isNotExist(err) {
@@ -84,8 +90,15 @@ func (r *Repo) BranchLocked(branch string) (bool, string) {
 		return ok, sha
 	}
 
-	r.lockMu.Lock()
-	defer r.lockMu.Unlock()
+	done, err := r.lockTableToken("BranchLocked")
+	if err != nil {
+		// 取不到令牌（另一写者卡了 5s）就退回直接读盘：锁表只读，
+		// 不加锁读也不会把数据写坏。
+		table := r.loadLockTable()
+		sha, ok := table[name]
+		return ok, sha
+	}
+	defer done()
 	if m := r.lockCache.Load(); m != nil {
 		sha, ok := (*m)[name]
 		return ok, sha
