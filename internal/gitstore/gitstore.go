@@ -2177,6 +2177,9 @@ func (r *Repo) Move(from, to, path string) error {
 
 // MoveAs 把 srcPath 移到 dstPath（可以在不同分支）。
 func (r *Repo) MoveAs(from, srcPath, to, dstPath string) error {
+	if normalizeRef(from) == normalizeRef(to) && filepath.ToSlash(srcPath) == filepath.ToSlash(dstPath) {
+		return fmt.Errorf("cannot move %s@%s onto itself", from, srcPath)
+	}
 	if err := r.CopyAs(from, srcPath, to, dstPath); err != nil {
 		return err
 	}

@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"time"
 
 	"github.com/open-mcp-ai/zero-memcp/internal/gitstore"
@@ -354,10 +355,17 @@ func (s *Server) execCrossBranch(rest string, c Caller, isMove bool) (string, er
 	// 为什么保留完整路径而不只是文件名：记忆按 YYYY-MM-DD/ 分目录，
 	// 剥掉日期前缀会让不同日期的同名切片撞在一起，而且丢掉了
 	// 「这条是哪天的」这个不需要读内容就能知道的信息。
-	dstIsDir := dstPath == "" || strings.HasSuffix(dst, "/")
+	dstPath = filepath.ToSlash(dstPath)
+	dstIsDir := dstPath == "" || strings.HasSuffix(dstPath, "/")
+	if len(srcs) > 1 && !dstIsDir {
+		return "", fmt.Errorf("multiple sources require a destination directory ending in /")
+	}
 
 	if !s.branchVisible(c, dstProj, dstBranch) {
 		return "", fmt.Errorf("destination %s@%s is not in the mount table", dstProj, dstBranch)
+	}
+	if !c.Mount.BranchWide(dstProj, dstBranch) {
+		return "", fmt.Errorf("destination %s@%s requires a whole-branch mount", dstProj, dstBranch)
 	}
 	if !s.allowed(c, dstProj, dstBranch, configBitWrite) {
 		return "", fmt.Errorf("%s", s.denyReason(c, dstProj, dstBranch, configBitWrite))
@@ -373,7 +381,10 @@ func (s *Server) execCrossBranch(rest string, c Caller, isMove bool) (string, er
 			dstProj, dstBranch)
 	}
 
-	var moved []string
+	// 先校验整批，避免后面的源无权访问或目标冲突时已移走前面的文件。
+	type transfer struct{ branch, path, target string }
+	var plan []transfer
+	targets := make(map[string]bool)
 	for _, raw := range srcs {
 		// 跨分支搬运的源地址必须带分支。
 		//
@@ -392,6 +403,9 @@ func (s *Server) execCrossBranch(rest string, c Caller, isMove bool) (string, er
 		if perr != nil {
 			return "", fmt.Errorf("source address %q: %w", raw, perr)
 		}
+		if !c.Mount.BranchWide(srcProj, srcBranch) {
+			return "", fmt.Errorf("source %s@%s requires a whole-branch mount", srcProj, srcBranch)
+		}
 		if !s.allowed(c, srcProj, srcBranch, configBitRead) {
 			return "", fmt.Errorf("%s", s.denyReason(c, srcProj, srcBranch, configBitRead))
 		}
@@ -403,16 +417,53 @@ func (s *Server) execCrossBranch(rest string, c Caller, isMove bool) (string, er
 			return "", fmt.Errorf("cross-project transfers are not supported (%s -> %s)", srcProj, dstProj)
 		}
 
-		repo, err := s.projects.Get(srcProj)
-		if err != nil {
-			return "", err
+		srcPath = filepath.ToSlash(srcPath)
+		if srcPath == "" || strings.HasSuffix(srcPath, "/") {
+			return "", fmt.Errorf("source must be a file: %s", raw)
 		}
 
 		target := dstPath
 		if dstIsDir {
 			target = srcPath
+			if dstPath != "" {
+				target = strings.TrimSuffix(dstPath, "/") + "/" + srcPath
+			}
 		}
+		if srcBranch == dstBranch && target == srcPath {
+			return "", fmt.Errorf("source and destination are identical: %s", raw)
+		}
+		if targets[target] {
+			return "", fmt.Errorf("multiple sources target %s", target)
+		}
+		targets[target] = true
+		plan = append(plan, transfer{srcBranch, srcPath, target})
+	}
 
+	repo, err := s.projects.Get(dstProj)
+	if err != nil {
+		return "", err
+	}
+	for _, op := range plan {
+		for i, ch := range op.target {
+			if ch == '/' && targets[op.target[:i]] {
+				return "", fmt.Errorf("destination %s conflicts with file %s", op.target, op.target[:i])
+			}
+		}
+		if _, found, err := repo.ReadPathSHA(op.branch, op.path); err != nil {
+			return "", err
+		} else if !found {
+			return "", fmt.Errorf("source file %s:%s not found", op.branch, op.path)
+		}
+		if _, found, err := repo.ReadPathSHA(dstBranch, op.target); err != nil {
+			return "", err
+		} else if dstIsDir && found {
+			return "", fmt.Errorf("destination %s:%s already exists", dstBranch, op.target)
+		}
+	}
+
+	var moved []string
+	for _, op := range plan {
+		srcProj, srcBranch, srcPath, target := dstProj, op.branch, op.path, op.target
 		if isMove {
 			// 源和目标路径可以不同：把带日期的切片挪进 quarantine/xxx.md 是常态
 			if err := repo.MoveAs(srcBranch, srcPath, dstBranch, target); err != nil {
@@ -453,7 +504,7 @@ func (s *Server) execCrossBranch(rest string, c Caller, isMove bool) (string, er
 				return "", fmt.Errorf("commit source branch: %w", cerr)
 			}
 		}
-		if srcBranch != dstBranch {
+		if !isMove || srcBranch != dstBranch {
 			if _, cerr := s.commitBranch(dstProj, repo, dstBranch, fmt.Sprintf("mem: %s received %s", verbName(isMove), target)); cerr != nil {
 				return "", fmt.Errorf("commit destination branch: %w", cerr)
 			}
