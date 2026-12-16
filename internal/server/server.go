@@ -2105,6 +2105,9 @@ func (s *Server) handleRecall(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"hits": view})
 }
 
+var mcpIntegerID = regexp.MustCompile(`^-?[0-9]+$`)
+var errUnknownMCPMethod = errors.New("unknown method")
+
 func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 	// Reject admin sessions before authenticating.
 	//
@@ -2136,17 +2139,30 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 
 	var req struct {
 		JSONRPC string          `json:"jsonrpc"`
-		ID      any             `json:"id"`
+		ID      json.RawMessage `json:"id"`
 		Method  string          `json:"method"`
 		Params  json.RawMessage `json:"params"`
 	}
-	if err := json.Unmarshal(body, &req); err != nil {
+	// 用原始 JSON 回显 ID，避免大整数经 float64 舍入后无法关联请求。
+	err = json.Unmarshal(body, &req)
+	if err != nil || req.JSONRPC != "2.0" || req.Method == "" ||
+		(len(req.ID) > 0 && req.ID[0] != '"' && !mcpIntegerID.Match(req.ID)) {
+		code, message := -32600, "invalid request"
+		var syntaxErr *json.SyntaxError
+		if errors.As(err, &syntaxErr) {
+			code, message = -32700, "parse error"
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"jsonrpc": "2.0",
 			"id":      nil,
-			"error":   map[string]any{"code": -32700, "message": "parse error"},
+			"error":   map[string]any{"code": code, "message": message},
 		})
+		return
+	}
+	// 当前没有需要处理的客户端通知。无 ID 的消息不能开启响应流。
+	if len(req.ID) == 0 {
+		w.WriteHeader(http.StatusAccepted)
 		return
 	}
 
@@ -2167,6 +2183,9 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 		// 解析 message。带种类的拒绝给出 -3200x 与 data.reason，措辞怎么改
 		// 都不影响判断。
 		code := -32603
+		if errors.Is(err, errUnknownMCPMethod) {
+			code = -32601
+		}
 		payload := map[string]any{"message": err.Error()}
 		if ref := asRefusal(err); ref != nil {
 			code = mcpCodeOf(ref.Kind)
@@ -2247,7 +2266,7 @@ func (s *Server) dispatchMCP(ctx context.Context, method string, params json.Raw
 			"serverInfo": serverInfo(),
 		}, nil
 
-	case "notifications/initialized":
+	case "ping", "notifications/initialized":
 		return map[string]any{}, nil
 
 	case "resources/list":
@@ -2277,7 +2296,10 @@ func (s *Server) dispatchMCP(ctx context.Context, method string, params json.Raw
 		if err != nil {
 			return nil, err
 		}
-		head, _ := repo.Resolve(branch)
+		head, err := repo.Resolve(branch)
+		if err != nil {
+			return nil, fmt.Errorf("resolve resource branch: %w", err)
+		}
 		if head == "" {
 			return nil, fmt.Errorf("branch %s@%s has no commits yet", project, branch)
 		}
@@ -2285,20 +2307,24 @@ func (s *Server) dispatchMCP(ctx context.Context, method string, params json.Raw
 		//
 		// 正文必须经 term 工具读回，才会落在 tool_result 的沙盒里；
 		// 从这里塞正文等于绕过了那条约束。摘要只回答「现在是什么状态」。
-		entries, _ := repo.List(branch)
+		entries, err := repo.List(branch)
+		if err != nil {
+			return nil, fmt.Errorf("list resource entries: %w", err)
+		}
+		matched := 0
 		var paths []string
 		for _, e := range entries {
 			if treePath != "" && e.Path != treePath && !strings.HasPrefix(e.Path, treePath+"/") {
 				continue
 			}
-			paths = append(paths, e.Path)
-			if len(paths) >= 200 {
-				break
+			matched++
+			if len(paths) < 200 {
+				paths = append(paths, e.Path)
 			}
 		}
 		summary := fmt.Sprintf("branch: %s@%s\nhead: %s\nentries: %d\n", project, branch, head, len(entries))
 		if treePath != "" {
-			summary += fmt.Sprintf("subtree: %s\nmatched: %d\n", treePath, len(paths))
+			summary += fmt.Sprintf("subtree: %s\nmatched: %d\n", treePath, matched)
 		}
 		if len(paths) > 0 {
 			summary += "\npaths:\n  " + strings.Join(paths, "\n  ") + "\n"
@@ -2336,7 +2362,7 @@ func (s *Server) dispatchMCP(ctx context.Context, method string, params json.Raw
 		return s.callTool(ctx, call.Name, call.Arguments, c)
 
 	default:
-		return nil, fmt.Errorf("unknown method: %s", method)
+		return nil, fmt.Errorf("%w: %s", errUnknownMCPMethod, method)
 	}
 }
 
