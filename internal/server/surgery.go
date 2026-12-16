@@ -454,6 +454,10 @@ func (s *Server) execCrossBranch(rest string, c Caller, isMove bool) (string, er
 		} else if !found {
 			return "", fmt.Errorf("source file %s:%s not found", op.branch, op.path)
 		}
+		// 整批先查，不能等到逐个 CopyAs 时才发现后一个目标的祖先被占用。
+		if err := repo.CheckFileParents(dstBranch, op.target); err != nil {
+			return "", fmt.Errorf("destination %s:%s: %w", dstBranch, op.target, err)
+		}
 		if _, found, err := repo.ReadPathSHA(dstBranch, op.target); err != nil {
 			return "", err
 		} else if dstIsDir && found {
