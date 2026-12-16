@@ -327,13 +327,36 @@ func (r *Repo) loadDirtyNode(ref, dir string) (*dirtyNode, error) {
 	return n, err
 }
 
+// readDirtyFileWithRetry 读工作层文件，Windows 上撞到共享冲突时短暂重试。
+//
+// 为什么需要：Commit 拿的是分支提交令牌 + 工作层读闸门，两者都不排斥
+// 单目录写者（写者走 lockDirtyFile 的目录令牌）。Windows 上 os.ReadFile
+// 打开的句柄不允许写者同时 rename/append，撞上就是 ERROR_SHARING_VIOLATION
+// ——读侧立刻失败会把一次正常提交变成丢掉整条写者队列。冲突是微秒级的，
+// 重试几次就过去了。
+func (r *Repo) readDirtyFileWithRetry(path string) ([]byte, error) {
+	var lastErr error
+	for i := 0; i < 8; i++ {
+		data, err := r.FS().ReadFile(path)
+		if err == nil {
+			return data, nil
+		}
+		if !isTransientReadErr(err) {
+			return nil, err
+		}
+		lastErr = err
+		time.Sleep(time.Duration(i+1) * time.Millisecond)
+	}
+	return nil, lastErr
+}
+
 // 目录扫描共享一份水位，避免反复解析整张表。
 func (r *Repo) loadDirtySnapshot(ref, dir string, seal *sealRecord) (*dirtyNode, error) {
 	key := normalizeRef(ref) + "\x00" + dir
 	if v, ok := r.dirtyCache.Load(key); ok {
 		return v.(*dirtyNode), nil
 	}
-	data, err := r.FS().ReadFile(r.dirtyFilePath(ref, dir))
+	data, err := r.readDirtyFileWithRetry(r.dirtyFilePath(ref, dir))
 	if err != nil {
 		if isNotExist(err) {
 			return nil, nil
@@ -563,7 +586,7 @@ func (r *Repo) isSealedOnDisk(ref, dir string) bool {
 	if want == "" {
 		return false
 	}
-	raw, err := r.FS().ReadFile(r.dirtyFilePath(ref, dir))
+	raw, err := r.readDirtyFileWithRetry(r.dirtyFilePath(ref, dir))
 	if err != nil {
 		return false
 	}
