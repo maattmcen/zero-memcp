@@ -78,6 +78,12 @@ func (s *Server) execBranch(rest string, c Caller, defaultBranch string) (string
 	if sha == "" {
 		return "", fmt.Errorf("source branch %q does not exist", src)
 	}
+	// 目标分支已存在时拒绝：branch <project> <new> 的语义是「用新名字分叉」，
+	// Fork 会无条件覆盖 refs/heads/<new>，已存在分支的内容（以及它未提交
+	// 的工作层，Fork 里 clearDirtyRef）会被悄悄盖掉。
+	if existing, rerr := repo.Resolve(newBranch); rerr == nil && existing != "" {
+		return "", fmt.Errorf("branch %s@%s already exists; pick another name", project, newBranch)
+	}
 	if err := repo.Fork(src, newBranch); err != nil {
 		return "", err
 	}
