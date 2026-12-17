@@ -561,6 +561,33 @@ func verbName(isMove bool) string {
 	return "cp"
 }
 
+// cutKeyword 按「独立词」切分 s：在空白分隔的 token 里找到等于 kw 的那个，
+// 返回它左边、右边（各自去掉首尾空白）。找不到返回 ok=false。
+//
+// 为什么不用 strings.Cut(s, kw)：分支名/项目名允许任意字母，`xfromy`
+// 里也有 "from" 这四个字母，Cut 会从名字中间切开。命令语法里的关键字
+// 必须是独立词。
+func cutKeyword(s, kw string) (left, right string, ok bool) {
+	for i := 0; i+len(kw) <= len(s); i++ {
+		if s[i:i+len(kw)] != kw {
+			continue
+		}
+		// 关键字两侧必须是串边界或空白。
+		if i > 0 && !isSpaceByte(s[i-1]) {
+			continue
+		}
+		if i+len(kw) < len(s) && !isSpaceByte(s[i+len(kw)]) {
+			continue
+		}
+		return s[:i], s[i+len(kw):], true
+	}
+	return "", "", false
+}
+
+func isSpaceByte(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\n' || b == '\r'
+}
+
 // parseBranchAddr 解析地址。
 //
 //	<project>@<branch>/<path>   显式指定分支
@@ -1072,7 +1099,10 @@ func (s *Server) execReset(rest string, c Caller) (string, error) {
 		return "", err
 	}
 	rest = strings.TrimSpace(rest)
-	left, right, ok := strings.Cut(rest, "from")
+	// "from" 必须是一个独立词：分支名允许含字母，`xfromy` 之类的名字
+	// 若用 strings.Cut(rest, "from") 会把它从中间切开（实测报
+	// cross-project resets are not supported）。按空白切词找独立的 from。
+	left, right, ok := cutKeyword(rest, "from")
 	if !ok {
 		return "", fmt.Errorf("usage: reset <project>@<branch> from <project>@<src>")
 	}
