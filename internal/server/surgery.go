@@ -1061,6 +1061,12 @@ func (s *Server) execArchive(rest string, c Caller) (string, error) {
 	if err != nil || sha == "" {
 		return "", fmt.Errorf("branch %s@%s does not exist or has no commits", proj, branch)
 	}
+	// 目标是已存在的分支时拒绝：SetRef 会静默覆盖它，把上一次归档
+	// （或一条正常分支）的内容盖掉——那是数据丢失，而不是归档。
+	if existing, rerr := repo.Resolve(dstBranch); rerr == nil && existing != "" {
+		return "", fmt.Errorf("archive destination %s@%s already exists; pick another name (e.g. -- as %s-archived-YYYYMMDD)",
+			proj, dstBranch, dstBranch)
+	}
 
 	// 先把源 ref 移到不可见命名空间，再写归档分支。
 	//
