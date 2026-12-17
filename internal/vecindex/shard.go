@@ -38,6 +38,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/open-mcp-ai/zero-memcp/internal/fsx"
 )
 
 const (
@@ -201,7 +203,7 @@ func writeShard(path string, dim int, entries []shardEntry) error {
 	if err := tmpFile.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	return fsx.RenameWithRetry(tmp, path)
 }
 
 // errShardBad 表示一个分片读不了；调用方跳过该目录。
@@ -373,7 +375,7 @@ func writeShardManifest(dir string, m shardManifest) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp, filepath.Join(dir, "manifest.json"))
+	return fsx.RenameWithRetry(tmp, filepath.Join(dir, "manifest.json"))
 }
 
 func readShardManifest(dir string) *shardManifest {

@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/open-mcp-ai/zero-memcp/internal/fsx"
 )
 
 // Grant 是一条临时写授权。
@@ -248,7 +250,7 @@ func (g *GrantStore) write(jti string, grants []Grant) error {
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return fmt.Errorf("write %s: %w", tmp, err)
 	}
-	return os.Rename(tmp, path)
+	return fsx.RenameWithRetry(tmp, path)
 }
 
 // ValidateMountCap 校验一个挂载点的能力是否在凭证能力范围内。

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/open-mcp-ai/zero-memcp/internal/fsx"
 )
 
 // SecretSize 是 HMAC-SHA256 密钥的字节数。32 字节 = 256 位熵，够用。
@@ -48,7 +50,7 @@ func LoadOrCreateSecret(path string) ([]byte, error) {
 	if err := os.WriteFile(tmp, secret, 0o600); err != nil {
 		return nil, fmt.Errorf("write key %s: %w", tmp, err)
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := fsx.RenameWithRetry(tmp, path); err != nil {
 		return nil, fmt.Errorf("commit key %s: %w", path, err)
 	}
 	return secret, nil

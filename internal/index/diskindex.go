@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/open-mcp-ai/zero-memcp/internal/fsx"
 )
 
 // diskIndex 把一个 zmb2 快照文件当成索引本体来读，不再解码进内存。
@@ -783,7 +785,7 @@ func (ix *Index) WriteV2Merged(path string) (docs, nterms int, size int64, err e
 	if err := os.WriteFile(tmp, buf, 0o644); err != nil {
 		return 0, 0, 0, err
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := fsx.RenameWithRetry(tmp, path); err != nil {
 		return 0, 0, 0, err
 	}
 	return len(addrs), len(terms), int64(len(buf)), nil

@@ -43,6 +43,8 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+
+	"github.com/open-mcp-ai/zero-memcp/internal/fsx"
 )
 
 const (
@@ -289,5 +291,5 @@ func writeBase(dir string, ids []string, vecs []float32, dim int, model, rev str
 	if err := os.WriteFile(tmp, buf, 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, basePathOf(dir))
+	return fsx.RenameWithRetry(tmp, basePathOf(dir))
 }

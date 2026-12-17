@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/open-mcp-ai/zero-memcp/internal/fsx"
 )
 
 // 索引快照：把「读 25,000 个文件 + 分词」的结果存下来，下次启动直接加载。
@@ -274,7 +276,7 @@ func writeGobAtomic(path string, v any) error {
 		os.Remove(tmp)
 		return err
 	}
-	return os.Rename(tmp, path)
+	return fsx.RenameWithRetry(tmp, path)
 }
 
 // AllDocs 返回索引里全部文档 ID 的集合（校验快照与树是否对得上用）。

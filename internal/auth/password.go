@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"golang.org/x/crypto/argon2"
+
+	"github.com/open-mcp-ai/zero-memcp/internal/fsx"
 )
 
 // PasswordStore 管的是 WebUI 管理口令。
@@ -159,7 +161,7 @@ func (p *PasswordStore) Set(pw string) error {
 		_ = os.Remove(tmp)
 		return fmt.Errorf("read previous password digest: %w", readErr)
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := fsx.RenameWithRetry(tmp, path); err != nil {
 		_ = os.Remove(tmp)
 		return fmt.Errorf("commit %s: %w", path, err)
 	}
@@ -168,7 +170,7 @@ func (p *PasswordStore) Set(pw string) error {
 		if hadOld {
 			rollback := path + ".rollback"
 			if werr := os.WriteFile(rollback, old, 0o600); werr == nil {
-				_ = os.Rename(rollback, path)
+				_ = fsx.RenameWithRetry(rollback, path)
 			}
 		} else {
 			_ = os.Remove(path)

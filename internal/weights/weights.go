@@ -47,6 +47,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/open-mcp-ai/zero-memcp/internal/fsx"
 )
 
 // formatVersion 出现在每个分片里。未来字段变更时用于识别旧格式并迁移。
@@ -405,7 +407,7 @@ func flushShard(dir, project string, sh *shard) error {
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := fsx.RenameWithRetry(tmp, path); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}
@@ -630,5 +632,5 @@ func MigrateLegacy(legacyPath, dir string) (migrated, dropped int, err error) {
 		return migrated, dropped, err
 	}
 	// 迁移成功：旧文件改名退役（不删除，留档）
-	return migrated, dropped, os.Rename(legacyPath, legacyPath+".migrated")
+	return migrated, dropped, fsx.RenameWithRetry(legacyPath, legacyPath+".migrated")
 }

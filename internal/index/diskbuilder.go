@@ -49,6 +49,8 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+
+	"github.com/open-mcp-ai/zero-memcp/internal/fsx"
 )
 
 // postRecSize 是 spill.post 里一条三元组的字节数。
@@ -408,7 +410,7 @@ func (b *DiskBuilder) Finish(path string) (docs, nterms int, size int64, err err
 		os.Remove(tmpName)
 		return 0, 0, 0, err
 	}
-	if err := os.Rename(tmpName, path); err != nil {
+	if err := fsx.RenameWithRetry(tmpName, path); err != nil {
 		os.Remove(tmpName)
 		return 0, 0, 0, err
 	}

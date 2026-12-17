@@ -56,6 +56,8 @@ import (
 	"fmt"
 	"os"
 	"sort"
+
+	"github.com/open-mcp-ai/zero-memcp/internal/fsx"
 )
 
 const binV2Magic = "zmb2"
@@ -411,7 +413,7 @@ func WriteV2(path string, v *RawView, sortedTerms []Token) (int64, error) {
 	if err := os.WriteFile(tmp, buf, 0o644); err != nil {
 		return 0, err
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := fsx.RenameWithRetry(tmp, path); err != nil {
 		return 0, err
 	}
 	return int64(len(buf)), nil
@@ -534,7 +536,7 @@ func WriteV2Snapshot(s *Snapshot, path string) (int64, error) {
 	if err := os.WriteFile(tmp, buf, 0o644); err != nil {
 		return 0, err
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := fsx.RenameWithRetry(tmp, path); err != nil {
 		return 0, err
 	}
 	return int64(len(buf)), nil

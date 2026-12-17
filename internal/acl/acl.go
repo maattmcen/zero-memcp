@@ -25,6 +25,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/open-mcp-ai/zero-memcp/internal/fsx"
 )
 
 // Rule 是一条授权。
@@ -440,5 +442,5 @@ func writeAtomic(path string, rules []Rule) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmpName, path)
+	return fsx.RenameWithRetry(tmpName, path)
 }

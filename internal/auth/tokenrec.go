@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/open-mcp-ai/zero-memcp/internal/gitstore"
+
+	"github.com/open-mcp-ai/zero-memcp/internal/fsx"
 )
 
 // TokenRecord 是一张凭证的签发记录。
@@ -76,7 +78,7 @@ func SaveTokenRecord(dataDir string, rec TokenRecord) error {
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return fmt.Errorf("write %s: %w", tmp, err)
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := fsx.RenameWithRetry(tmp, path); err != nil {
 		return fmt.Errorf("commit %s: %w", path, err)
 	}
 	return nil

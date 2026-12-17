@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/open-mcp-ai/zero-memcp/internal/fsx"
 )
 
 // 倒排表的紧凑二进制格式。
@@ -211,7 +213,7 @@ func (ix *Index) WriteBinary(path string) (err error) {
 	if err = f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	return fsx.RenameWithRetry(tmp, path)
 }
 
 // ReadBinary 读回紧凑二进制格式的索引。
@@ -493,5 +495,5 @@ func WriteSnapshot(s *Snapshot, path string) (err error) {
 	if err = f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	return fsx.RenameWithRetry(tmp, path)
 }

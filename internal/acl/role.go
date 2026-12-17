@@ -33,6 +33,8 @@ import (
 	"sort"
 	"strings"
 	"sync/atomic"
+
+	"github.com/open-mcp-ai/zero-memcp/internal/fsx"
 )
 
 // RoleEntry 是 role 里的一条边界：某条分支（或分支内某棵子树）给到某个权限。
@@ -442,7 +444,7 @@ func (st *RoleStore) persist(rs *roleState) error {
 	if err := os.Chmod(name, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(name, st.path)
+	return fsx.RenameWithRetry(name, st.path)
 }
 
 // ValidateRoleName 限制 role 名成安全标识：它会被写进 JSON、

@@ -1,6 +1,6 @@
 //go:build windows
 
-package server
+package fsx
 
 import (
 	"errors"
@@ -14,8 +14,7 @@ import (
 //   - ERROR_LOCK_VIOLATION(33)：字节锁冲突
 //   - ERROR_ACCESS_DENIED(5)：目标只读，或正被打开
 //
-// 都是微秒~毫秒级的瞬时窗口（并行测试、配置热读），不是永久失败。
-// 重试有上界：最坏 8 次、总等待 ~36ms。
+// 都是微秒~毫秒级的瞬时窗口，不是永久失败。重试有上界：8 次，总等待 ~36ms。
 const (
 	errSharingViolation = syscall.Errno(32)
 	errLockViolation    = syscall.Errno(33)
